@@ -91,6 +91,15 @@ export interface ClientBaseOptions {
   ): Promise<{ model: string; role: 'assistant'; content: { type: 'text'; text: string } }>;
   inputRequiredMaxRounds?: number;
   listMaxPages?: number;
+  /** Opt-in response caching for list/read verbs, backed by an in-memory LRU store. */
+  cache?: {
+    /** Default TTL for cached responses in ms (SDK `defaultCacheTtlMs`). */
+    ttlMs?: number;
+    /** Cache partition key to isolate entries (SDK `cachePartition`). */
+    partition?: string;
+    /** Max entries held by the default in-memory store (LRU eviction). */
+    maxEntries?: number;
+  };
 }
 
 export function resolveAuthConfig(auth: AuthConfig): AuthProvider | OAuthClientProvider {

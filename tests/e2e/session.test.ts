@@ -97,4 +97,26 @@ describe('McpSession (in-memory transport)', () => {
     const session = await connectSession();
     await expect(session.connect()).rejects.toThrow(/already connected/);
   });
+
+  it('close() is idempotent and safe before connect', async () => {
+    const fresh = new McpSession('fixture', stdioConfig(), {
+      clientName: 't',
+      clientVersion: '0',
+      logger,
+    });
+    await fresh.close();
+    await fresh.close();
+    expect(fresh.state).toBe('closed');
+    const connected = await connectSession();
+    await connected.close();
+    await connected.close();
+    expect(connected.state).toBe('closed');
+  });
+
+  it('reports negotiated protocol version after handshake', async () => {
+    const session = await connectSession();
+    const version = session.negotiatedProtocolVersion;
+    expect(version).toEqual(expect.any(String));
+    expect(version!.length).toBeGreaterThan(0);
+  });
 });

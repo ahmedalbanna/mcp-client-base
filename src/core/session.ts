@@ -1,4 +1,4 @@
-import { Client, UnauthorizedError, type Transport } from '@modelcontextprotocol/client';
+import { Client, InMemoryResponseCacheStore, UnauthorizedError, type Transport } from '@modelcontextprotocol/client';
 import type {
   ClientBaseOptions,
   ElicitationHandlerInput,
@@ -138,6 +138,8 @@ export class McpSession {
         }
       : undefined;
 
+    const cache = this.options.cache;
+
     const client = new Client(
       { name: this.options.clientName, version: this.options.clientVersion },
       {
@@ -146,8 +148,15 @@ export class McpSession {
         ...(this.options.inputRequiredMaxRounds !== undefined
           ? { inputRequired: { maxRounds: this.options.inputRequiredMaxRounds } }
           : {}),
-        ...(this.options.listMaxPages !== undefined
-          ? { listMaxPages: this.options.listMaxPages }
+        ...(this.options.listMaxPages !== undefined ? { listMaxPages: this.options.listMaxPages } : {}),
+        ...(cache
+          ? {
+              responseCacheStore: new InMemoryResponseCacheStore({
+                ...(cache.maxEntries !== undefined ? { maxEntries: cache.maxEntries } : {}),
+              }),
+              ...(cache.ttlMs !== undefined ? { defaultCacheTtlMs: cache.ttlMs } : {}),
+              ...(cache.partition !== undefined ? { cachePartition: cache.partition } : {}),
+            }
           : {}),
       },
     );

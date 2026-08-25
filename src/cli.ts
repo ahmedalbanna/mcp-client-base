@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { McpClientManager } from './manager.js';
+import { ConsoleLogger, type LogLevel } from './observability/logger.js';
 import {
   ConsoleElicitationUi,
   defaultConfigPath,
@@ -8,6 +9,8 @@ import {
   type ClientBaseOptions,
 } from './index.js';
 import { toolText } from './utils/result.js';
+
+const LOG_LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error', 'silent'];
 
 interface CliArgs {
   config?: string;
@@ -50,9 +53,17 @@ async function main(): Promise<number> {
   }
 
   const ui = new ConsoleElicitationUi();
+  if (cli.logLevel !== undefined && !LOG_LEVELS.includes(cli.logLevel as LogLevel)) {
+    console.error(`Invalid --log-level "${cli.logLevel}". Expected one of: ${LOG_LEVELS.join(', ')}`);
+    return 1;
+  }
+  const logger = new ConsoleLogger({
+    ...(cli.logLevel !== undefined ? { level: cli.logLevel as LogLevel } : {}),
+  });
   const options: ClientBaseOptions = {
     clientName: 'mcp-client-base',
-    clientVersion: '1.0.0',
+    clientVersion: '1.1.0',
+    logger,
     elicitationHandler: (input) => ui.prompt(input),
   };
   const manager = new McpClientManager({ ...options, servers });

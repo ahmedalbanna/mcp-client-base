@@ -239,6 +239,15 @@ export class Registry {
     return undefined;
   }
 
+  private requestTimeout(
+    session: McpSession,
+    overrideMs?: number,
+  ): { timeout: number } | undefined {
+    const configTimeout = 'timeoutMs' in session.config ? session.config.timeoutMs : undefined;
+    const timeout = overrideMs ?? configTimeout;
+    return timeout !== undefined ? { timeout } : undefined;
+  }
+
   async callTool(
     reference: string,
     args?: Record<string, unknown>,
@@ -246,13 +255,12 @@ export class Registry {
   ): Promise<{ result: CallToolResult; server: string; toolName: string }> {
     const resolved = await this.resolveTool(reference);
     if (!resolved) throw new Error(`Unknown tool "${reference}"`);
-    const requestOptions = options?.timeoutMs ? { timeout: options.timeoutMs } : undefined;
     const result = (await resolved.session.clientRef.callTool(
       {
         name: resolved.toolName,
         ...(args !== undefined ? { arguments: args } : {}),
       },
-      requestOptions,
+      this.requestTimeout(resolved.session, options?.timeoutMs),
     )) as CallToolResult;
     return { result, server: resolved.session.name, toolName: resolved.toolName };
   }
@@ -272,7 +280,7 @@ export class Registry {
   async readResource(uri: string): Promise<{ contents: unknown[]; server: string }> {
     const session = await this.resolveUri(uri);
     if (!session) throw new Error(`No connected server can serve resource "${uri}"`);
-    const result = await session.clientRef.readResource({ uri });
+    const result = await session.clientRef.readResource({ uri }, this.requestTimeout(session));
     return { contents: result.contents, server: session.name };
   }
 
@@ -293,10 +301,13 @@ export class Registry {
   ): Promise<{ messages: unknown[]; server: string }> {
     const resolved = await this.resolvePrompt(name);
     if (!resolved) throw new Error(`Unknown prompt "${name}"`);
-    const result = await resolved.session.clientRef.getPrompt({
-      name: resolved.promptName,
-      ...(args !== undefined ? { arguments: args } : {}),
-    });
+    const result = await resolved.session.clientRef.getPrompt(
+      {
+        name: resolved.promptName,
+        ...(args !== undefined ? { arguments: args } : {}),
+      },
+      this.requestTimeout(resolved.session),
+    );
     return { messages: result.messages, server: resolved.session.name };
   }
 }

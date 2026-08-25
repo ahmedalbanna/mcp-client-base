@@ -1,5 +1,13 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, expandEnvVars, parseServersConfig } from '../../src/config.js';
+import {
+  ConfigError,
+  expandEnvVars,
+  loadServersConfig,
+  parseServersConfig,
+} from '../../src/config.js';
 
 describe('expandEnvVars', () => {
   it('resolves set variables', () => {
@@ -81,5 +89,43 @@ describe('parseServersConfig', () => {
     expect(() => parseServersConfig({ mcpServers: { x: {} } })).toThrow(/expected "type"/);
     expect(() => parseServersConfig({})).toThrow(ConfigError);
     expect(() => parseServersConfig(null)).toThrow(ConfigError);
+  });
+});
+
+describe('loadServersConfig', () => {
+  it('loads and parses a config file from disk', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-cfg-'));
+    const path = join(dir, 'servers.json');
+    writeFileSync(path, JSON.stringify({ mcpServers: { a: { command: 'node' } } }));
+    const configs = loadServersConfig(path);
+    expect(configs[0]).toMatchObject({ name: 'a', type: 'stdio', command: 'node' });
+  });
+
+  it('expands environment variables from the file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-cfg-'));
+    const path = join(dir, 'servers.json');
+    process.env['__MCP_CFG_TOKEN'] = 'abc';
+    writeFileSync(
+      path,
+      JSON.stringify({
+        mcpServers: {
+          r: { type: 'http', url: 'https://x.example.com', auth: { kind: 'bearer', token: '${__MCP_CFG_TOKEN}' } },
+        },
+      }),
+    );
+    const configs = loadServersConfig(path);
+    if (configs[0]!.type === 'http' && configs[0]!.auth?.kind === 'bearer') {
+      expect(configs[0]!.auth.token).toBe('abc');
+    } else {
+      throw new Error('expected http+bearer config');
+    }
+  });
+
+  it('throws ConfigError for missing, invalid, or non-JSON files', () => {
+    expect(() => loadServersConfig('/nonexistent/path/servers.json')).toThrow(/Cannot read config file/);
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-cfg-'));
+    const bad = join(dir, 'bad.json');
+    writeFileSync(bad, '{not json');
+    expect(() => loadServersConfig(bad)).toThrow(/not valid JSON/);
   });
 });

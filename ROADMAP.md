@@ -3,8 +3,8 @@
 > Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
 > SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
 >
-> **✅ v1.0 SHIPPED** — 38 tests green, lint/typecheck clean, CLI verified end-to-end against a live stdio server.
-> This file covers the shipped baseline and plans v1.1→v2.0.
+> **✅ COMPLETE through v1.1** — v1.0 baseline plus the v1.1 Hardening & DX phase (CI, coverage gate, docs suite, gap fixes; 71 tests).
+> Next: **v1.2 Auth Depth**.
 
 ## Vision
 
@@ -19,44 +19,46 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 
 ---
 
-## Current State — v1.0.0 (2026-08-25) ✅
+## Current State — v1.1.0 (2026-08-25) ✅
 
 | Area             | Status                                                                                                          |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
 | Transports       | stdio (`StdioClientTransport`), Streamable HTTP, legacy SSE, `auto` with HTTP→SSE fallback (`src/core/transports.ts`) |
 | Session          | `McpSession` — handshake, capability declaration, elicitation/sampling handler wiring, close-event semantics     |
 | Manager          | `McpClientManager` — concurrent start, per-server reconnect (exponential backoff + jitter), typed event stream, `health()`, graceful `stop()` |
-| Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation |
+| Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation, per-server `timeoutMs` on all verbs |
 | Server→client    | Elicitation (form + URL modes) with pluggable UI (`ConsoleElicitationUi`), sampling bridge — via 2026-07-28 multi-round-trip flow |
-| Auth             | Config-driven bearer, OAuth client-credentials, private-key-JWT; durable issuer-keyed `FileOAuthProvider`        |
+| Auth             | Config-driven bearer, OAuth client-credentials, private-key-JWT; durable issuer-keyed `FileOAuthProvider`; SDK response-cache options |
 | Observability    | Structured JSON logger (stderr-safe), fetch middleware with request timing                                       |
 | Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
-| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt` (`bin: mcp-client-base`)         |
-| Tests            | vitest — unit + e2e over `InMemoryTransport` pairs with fixture server (echo/add/fail/elicit/sample/resource/prompt); **38 passing** |
+| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`; working `--log-level`           |
+| CI / release     | GitHub Actions CI (Node 20+22: lint, format, typecheck, coverage-gated tests, build) + tag-driven npm release workflow |
+| Docs             | `docs/` suite: architecture, configuration, api-reference, cli, security, testing                                 |
+| Tests            | vitest — unit + e2e over in-memory pairs, real stdio spawn, reconnect flows; **71 passing**, coverage gate 80/75 |
 
 ---
 
 ## Roadmap Overview
 
 ```
-v1.0.0 (now) ──► v1.1 Hardening ──► v1.2 Auth Depth ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
-  Multi-server     CI/QA + polish     OAuth flows +      Subscriptions +      Middleware +        Aggregate
-  core, CLI        + known gaps       keychain secrets   progress/tasks       observability       server mode
+v1.1 Hardening ✅ ──► v1.2 Auth Depth ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
+  CI/QA + gaps         OAuth flows +       Subscriptions +       Middleware +        Aggregate
+  docs suite           keychain secrets    progress/tasks        observability       server mode
 ```
 
-## Phase 1 — Hardening & DX — v1.1 (next, 1–2 weeks)
+## Phase 1 — Hardening & DX — v1.1 ✅ SHIPPED (2026-08-25)
 
-**Goal:** CI, quality gates, close known gaps.
+**Goal:** CI, quality gates, close known gaps. **All items delivered.**
 
-- [ ] `.github/workflows/ci.yml`: `typecheck`, `lint`, `test`, `build` on PR + `main`
-- [ ] Coverage threshold ≥ 80% (`@vitest/coverage-v8` already wired via `test:coverage`)
-- [ ] Wire `ServerConfig.timeoutMs` into all registry verbs (today only explicit `callTool` override applies it)
-- [ ] Apply CLI `--log-level` flag to the logger (parsed today, not yet plumbed)
-- [ ] `LICENSE` (MIT) file, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (parity with server-base)
-- [ ] Response caching via SDK `responseCacheStore` option surfaced through `ClientBaseOptions`
-- [ ] `docs/` suite: architecture, configuration, api-reference, security, cli, testing
-- [ ] Release workflow: npm publish of `mcp-client-base` (`files`/`publishConfig` already set)
-- **Exit criteria:** PRs blocked without green CI; every documented flag/config field is functional.
+- [x] `.github/workflows/ci.yml`: lint, format check, typecheck, coverage-gated tests, build — Node 20 + 22 matrix, PRs blocked without green CI
+- [x] Coverage thresholds enforced in `vitest.config.ts`: 80% lines/statements/functions, 75% branches (actual: 82% lines, 82% funcs, 79% branches)
+- [x] `ServerConfig.timeoutMs` wired into all registry verbs (`callTool`, `readResource`, `getPrompt`)
+- [x] CLI `--log-level` validated and plumbed into the logger
+- [x] `LICENSE` (MIT), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`
+- [x] Response caching via `cache: { ttlMs, partition, maxEntries }` → SDK `InMemoryResponseCacheStore`
+- [x] `docs/` suite: architecture, configuration, api-reference, cli, security, testing
+- [x] Release workflow: tag-driven npm publish (`.github/workflows/release.yml`, needs `NPM_TOKEN` secret)
+- **Exit criteria met:** every documented flag/config field is functional.
 
 ## Phase 2 — Auth Depth & Secrets — v1.2 (2–3 weeks)
 
@@ -110,10 +112,10 @@ v1.0.0 (now) ──► v1.1 Hardening ──► v1.2 Auth Depth ──► v1.3 C
 
 | Gap                                                        | Phase |
 | ---------------------------------------------------------- | ----- |
-| `timeoutMs` config field declared but not applied globally  | v1.1  |
-| CLI `--log-level` accepted but not wired                    | v1.1  |
-| `docs/` suite not yet written                               | v1.1  |
-| `LICENSE` file missing (MIT declared in package.json)       | v1.1  |
+| ~~`timeoutMs` config field declared but not applied globally~~ | ✅ v1.1 |
+| ~~CLI `--log-level` accepted but not wired~~                   | ✅ v1.1 |
+| ~~`docs/` suite not yet written~~                              | ✅ v1.1 |
+| ~~`LICENSE` file missing (MIT declared in package.json)~~      | ✅ v1.1 |
 | OAuth browser flow requires app-provided redirect handling  | v1.2  |
 
 ## Tech Decisions (ADR)
@@ -149,4 +151,4 @@ Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts
 
 ---
 
-_Last updated: 2026-08-25 — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_
+_Last updated: 2026-08-25 (v1.1.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

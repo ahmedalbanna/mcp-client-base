@@ -1,4 +1,5 @@
 import { createInterface, type Interface } from 'node:readline/promises';
+import type { Readable, Writable } from 'node:stream';
 import type { ElicitationContentValue, ElicitationHandlerInput } from '../types.js';
 
 export type ElicitationResponse = {
@@ -27,9 +28,23 @@ function coerceValue(schemaType: string | undefined, raw: string): ElicitationCo
 export class ConsoleElicitationUi implements ElicitationUi {
   private rl?: Interface;
 
+  constructor(
+    private readonly io: { input?: Readable; output?: Writable } = {},
+  ) {}
+
   private readline(): Interface {
-    if (!this.rl) this.rl = createInterface({ input: process.stdin, output: process.stdout });
+    if (!this.rl) {
+      this.rl = createInterface({
+        input: this.io.input ?? process.stdin,
+        output: this.io.output ?? process.stdout,
+      });
+    }
     return this.rl;
+  }
+
+  close(): void {
+    void this.rl?.close();
+    this.rl = undefined;
   }
 
   async prompt(input: ElicitationHandlerInput): Promise<ElicitationResponse> {
@@ -52,11 +67,6 @@ export class ConsoleElicitationUi implements ElicitationUi {
       if (answer.length > 0) content[key] = coerceValue(prop.type, answer);
     }
     return { action: 'accept', content };
-  }
-
-  close(): void {
-    void this.rl?.close();
-    this.rl = undefined;
   }
 }
 
