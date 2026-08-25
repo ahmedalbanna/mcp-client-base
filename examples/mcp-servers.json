@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "demo": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["tsx", "examples/demo-stdio-server.ts"]
+    }
+  }
+}

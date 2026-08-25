@@ -1,0 +1,152 @@
+# ROADMAP — mcp-client-base
+
+> Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
+> SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
+>
+> **✅ v1.0 SHIPPED** — 38 tests green, lint/typecheck clean, CLI verified end-to-end against a live stdio server.
+> This file covers the shipped baseline and plans v1.1→v2.0.
+
+## Vision
+
+Production-ready, modular MCP **client** base that works as:
+
+1. **Host library** — embed multi-server MCP connectivity into any Node app (agents, bots, services)
+2. **CLI driver** — inspect, call, and health-check any MCP server from the terminal
+3. **Gateway foundation** — aggregate N upstream servers behind one resilient connection layer (v2.0 target)
+
+Principles: spec-current (2026-07-28), transport-agnostic, resilient by default (reconnect/backoff),
+least-privilege capabilities, secrets never logged, type-safe end to end.
+
+---
+
+## Current State — v1.0.0 (2026-08-25) ✅
+
+| Area             | Status                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| Transports       | stdio (`StdioClientTransport`), Streamable HTTP, legacy SSE, `auto` with HTTP→SSE fallback (`src/core/transports.ts`) |
+| Session          | `McpSession` — handshake, capability declaration, elicitation/sampling handler wiring, close-event semantics     |
+| Manager          | `McpClientManager` — concurrent start, per-server reconnect (exponential backoff + jitter), typed event stream, `health()`, graceful `stop()` |
+| Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation |
+| Server→client    | Elicitation (form + URL modes) with pluggable UI (`ConsoleElicitationUi`), sampling bridge — via 2026-07-28 multi-round-trip flow |
+| Auth             | Config-driven bearer, OAuth client-credentials, private-key-JWT; durable issuer-keyed `FileOAuthProvider`        |
+| Observability    | Structured JSON logger (stderr-safe), fetch middleware with request timing                                       |
+| Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
+| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt` (`bin: mcp-client-base`)         |
+| Tests            | vitest — unit + e2e over `InMemoryTransport` pairs with fixture server (echo/add/fail/elicit/sample/resource/prompt); **38 passing** |
+
+---
+
+## Roadmap Overview
+
+```
+v1.0.0 (now) ──► v1.1 Hardening ──► v1.2 Auth Depth ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
+  Multi-server     CI/QA + polish     OAuth flows +      Subscriptions +      Middleware +        Aggregate
+  core, CLI        + known gaps       keychain secrets   progress/tasks       observability       server mode
+```
+
+## Phase 1 — Hardening & DX — v1.1 (next, 1–2 weeks)
+
+**Goal:** CI, quality gates, close known gaps.
+
+- [ ] `.github/workflows/ci.yml`: `typecheck`, `lint`, `test`, `build` on PR + `main`
+- [ ] Coverage threshold ≥ 80% (`@vitest/coverage-v8` already wired via `test:coverage`)
+- [ ] Wire `ServerConfig.timeoutMs` into all registry verbs (today only explicit `callTool` override applies it)
+- [ ] Apply CLI `--log-level` flag to the logger (parsed today, not yet plumbed)
+- [ ] `LICENSE` (MIT) file, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (parity with server-base)
+- [ ] Response caching via SDK `responseCacheStore` option surfaced through `ClientBaseOptions`
+- [ ] `docs/` suite: architecture, configuration, api-reference, security, cli, testing
+- [ ] Release workflow: npm publish of `mcp-client-base` (`files`/`publishConfig` already set)
+- **Exit criteria:** PRs blocked without green CI; every documented flag/config field is functional.
+
+## Phase 2 — Auth Depth & Secrets — v1.2 (2–3 weeks)
+
+**Goal:** Full OAuth lifecycle without manual steps.
+
+- [ ] Loopback callback listener (`http://localhost:{port}/callback`) that auto-calls `finishAuth()` and reconnects
+- [ ] OS keychain token store (macOS Keychain / libsecret / Windows Credential API) alongside `FileOAuthProvider`
+- [ ] `CrossAppAccessProvider` (SEP-990 enterprise managed authorization) exposed through config `auth.kind`
+- [ ] Private-key-JWT from env/file refs (`privateKeyFile`, JWK objects), never inline secrets in config where avoidable
+- [ ] Token revocation + `invalidateCredentials('tokens')` on manager shutdown when configured
+- [ ] Header redaction audit for the logging middleware; secret-scanning test
+- **Exit criteria:** Browser OAuth flow completes with zero code beyond config; tokens never touch logs or plain output.
+
+## Phase 3 — Protocol Capabilities — v1.3 (3–5 weeks)
+
+**Goal:** First-class support for the rest of the 2026-07-28 surface.
+
+- [ ] Resource subscriptions: `subscribeResource` / `listen` surfaced as manager events (`resourceUpdated`)
+- [ ] Progress pass-through: `onprogress` / `resetTimeoutOnProgress` options on `manager.callTool`
+- [ ] Tasks API (spec 2026-07-28): task-augmented tool calls with polling helpers
+- [ ] `logging/setLevel` + `notifications/message` routing into the structured logger
+- [ ] Completion (`complete`) passthrough in registry + CLI for prompt/template arguments
+- [ ] Version negotiation controls (`versionNegotiation: { mode: 'auto' }`) and discovery-verdict caching for hosts
+- **Exit criteria:** Every verb the SDK client exposes is reachable through the registry or events, tested over in-memory pairs.
+
+## Phase 4 — Ecosystem & DX — v1.4 (5–8 weeks)
+
+**Goal:** Make the base easy to extend and observe.
+
+- [ ] Middleware plugins: user-supplied fetch middlewares (retry, tracing, custom auth) merged into the transport stack from config
+- [ ] OpenTelemetry hook points (span per session/call) — optional dependency, off by default
+- [ ] Example gallery: remote HTTP + OAuth demo server, SSE-only fallback demo, machine-auth job demo
+- [ ] `mcp-client-base inspect` — launch MCP Inspector against the aggregated registry
+- [ ] Pretty-print modes for CLI (`--format json|table|text`), exit codes codified
+- [ ] Registry listing submission (npm + modelcontextprotocol registry) parity with server-base's `smithery.yaml`
+- **Exit criteria:** One-command demos for each auth mode; OTel spans visible in a local collector.
+
+## Phase 5 — Scale & Gateway — v2.0 (8–12 weeks)
+
+- [ ] **Gateway mode**: serve the aggregated registry back out as a single MCP server (Streamable HTTP + stdio) — pairs with `mcp-server-base` deployments
+- [ ] Connection pools: multiple sessions per server with least-loaded routing
+- [ ] Remote control plane: hot-reload `servers.json` from an endpoint/file watch, zero-downtime reconnects
+- [ ] k6 bench harness for client-side latency overhead: p95 < 10ms added per call (in-memory < 1ms)
+- [ ] Distroless Docker image (<100MB) for the CLI/gateway
+- [ ] Optional Postgres-backed config/audit store for fleet deployments
+- **Exit criteria:** Gateway serves 2+ upstream servers to Claude Code/VS Code with transparent failover.
+
+---
+
+## Known Gaps (honest ledger, all scheduled)
+
+| Gap                                                        | Phase |
+| ---------------------------------------------------------- | ----- |
+| `timeoutMs` config field declared but not applied globally  | v1.1  |
+| CLI `--log-level` accepted but not wired                    | v1.1  |
+| `docs/` suite not yet written                               | v1.1  |
+| `LICENSE` file missing (MIT declared in package.json)       | v1.1  |
+| OAuth browser flow requires app-provided redirect handling  | v1.2  |
+
+## Tech Decisions (ADR)
+
+| Decision        | Choice                                                    | Rationale                                                              |
+| --------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- |
+| SDK             | `@modelcontextprotocol/client@^2` (v2 line)                | Implements 2026-07-28 spec; stable release line                        |
+| Imports         | `@modelcontextprotocol/client` + `/stdio` subpath          | v2 package split (client ≠ server)                                     |
+| Schemas         | zod only as devDependency                                  | SDK v2 owns wire validation; client needs none at runtime              |
+| Test strategy   | `InMemoryTransport.createLinkedPair()` + fixture server    | Fast, deterministic, no network; real protocol bytes                   |
+| Transport DI    | `transportFactory` seam on manager options                 | Swap in-memory/stdio/HTTP per environment without mocking internals    |
+| Modules         | `NodeNext` ESM, `ES2022`, strict TS                        | Parity with server-base                                                |
+| Logging         | Structured JSON to stderr                                  | stdout stays reserved for CLI output / future stdio serving            |
+| Reconnect       | Exponential backoff + full jitter, per-server policy       | Avoids thundering herd; unexpected-close detection drives it           |
+
+## Release Process
+
+1. Conventional commits (`feat:`, `fix:`) on `main`
+2. `npm version patch|minor` → tag → `git push --tags`
+3. GitHub Release workflow publishes to npm (`NPM_TOKEN` secret required)
+4. `CHANGELOG.md` generated via conventional-changelog
+
+## Contributing
+
+Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts`; expose new SDK verbs through `src/registry.ts` before the CLI. Every new behavior gets a vitest case — prefer in-memory pair fixtures over network stubs. Run `npm run lint && npm run typecheck && npm test`.
+
+## Links
+
+- Spec: https://modelcontextprotocol.io/specification/2026-07-28
+- TypeScript SDK v2 docs: https://ts.sdk.modelcontextprotocol.io/v2/
+- Client guide: https://ts.sdk.modelcontextprotocol.io/v2/clients/connect.html
+- Sibling project: https://github.com/ahmedalbanna/mcp-server-base
+
+---
+
+_Last updated: 2026-08-25 — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

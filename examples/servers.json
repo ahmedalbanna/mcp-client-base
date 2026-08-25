@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "local-server": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything"]
+    },
+    "remote-server": {
+      "type": "http",
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "X-Client-Source": "mcp-client-base"
+      },
+      "auth": {
+        "kind": "bearer",
+        "token": "${MY_API_TOKEN:-dev-token}"
+      },
+      "reconnect": {
+        "enabled": true,
+        "maxRetries": 5,
+        "initialDelayMs": 500,
+        "maxDelayMs": 15000
+      }
+    }
+  }
+}
