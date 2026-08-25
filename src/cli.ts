@@ -16,6 +16,8 @@ interface CliArgs {
   config?: string;
   logLevel?: string;
   argsJson?: string;
+  refJson?: string;
+  argumentJson?: string;
   positional: string[];
 }
 
@@ -27,12 +29,16 @@ function parseCli(argv: string[]): CliArgs {
       config: { type: 'string', short: 'c' },
       'log-level': { type: 'string', short: 'l' },
       args: { type: 'string', short: 'a' },
+      ref: { type: 'string' },
+      argument: { type: 'string' },
     },
   });
   return {
     config: values['config'],
     logLevel: values['log-level'],
     argsJson: values['args'],
+    refJson: values['ref'],
+    argumentJson: values['argument'],
     positional: positionals,
   };
 }
@@ -62,7 +68,7 @@ async function main(): Promise<number> {
   });
   const options: ClientBaseOptions = {
     clientName: 'mcp-client-base',
-    clientVersion: '1.2.0',
+    clientVersion: '1.3.0',
     logger,
     elicitationHandler: (input) => ui.prompt(input),
   };
@@ -155,6 +161,28 @@ async function main(): Promise<number> {
         console.log(JSON.stringify({ server, messages }, null, 2));
         break;
       }
+      case 'complete': {
+        if (!cli.refJson || !cli.argumentJson) throw new Error('Usage: complete --ref \'{...}\' --argument \'{...}\' [server]');
+        const ref = JSON.parse(cli.refJson) as never;
+        const argument = JSON.parse(cli.argumentJson) as never;
+        const result = await manager.complete({ ref, argument } as never, rest[0]);
+        console.log(JSON.stringify(result, null, 2));
+        break;
+      }
+      case 'subscribe': {
+        const uri = rest[0];
+        if (!uri) throw new Error('Usage: subscribe <uri> [server]');
+        const { server } = await manager.subscribeResource(uri, rest[1]);
+        console.log(JSON.stringify({ subscribed: uri, server }, null, 2));
+        manager.onEvent((event) => {
+          if (event.type === 'resourceUpdated' && event.uri === uri) {
+            console.log(JSON.stringify({ update: event }, null, 2));
+          }
+        });
+        console.log('Listening for updates — press Ctrl+C to exit');
+        await new Promise(() => {});
+        break;
+      }
       default:
         printUsage();
         return 1;
@@ -182,6 +210,8 @@ Commands:
   call-text <server/tool>  Call a tool, print plain text result
   read <uri>               Read a resource by URI
   prompt <name>            Get a prompt; --args '{"key":"value"}'
+  complete                 Complete a prompt/resource argument; --ref --argument [server]
+  subscribe <uri>          Subscribe to resource updates and stream them
 
 Flags:
   -c, --config <path>      Config file (default: $MCP_CLIENT_CONFIG or ./mcp-servers.json)

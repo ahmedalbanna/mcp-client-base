@@ -15,6 +15,7 @@ import { startLoopbackCallbackListener, type LoopbackListener } from '../auth/lo
 import { FileOAuthProvider, StatefulOAuthProviderBase } from '../auth/providers.js';
 import { KeychainOAuthProvider } from '../auth/keychainProvider.js';
 import { ConsoleLogger, type Logger } from '../observability/logger.js';
+import { DiscoveryCache } from '../utils/discoveryCache.js';
 import {
   createHttpTransport,
   createStdioTransport,
@@ -26,7 +27,9 @@ export type SessionState = 'idle' | 'connecting' | 'connected' | 'closed';
 export type SessionEvent =
   | { type: 'connected'; server: string }
   | { type: 'closed'; server: string; expected: boolean }
-  | { type: 'error'; server: string; error: Error };
+  | { type: 'error'; server: string; error: Error }
+  | { type: 'resourceUpdated'; server: string; uri: string; params: unknown }
+  | { type: 'loggingMessage'; server: string; level: string; logger?: string; data: unknown };
 
 export type SessionEventHandler = (event: SessionEvent) => void;
 
@@ -107,6 +110,18 @@ export class McpSession {
     }
   }
 
+  private get discoveryCache(): DiscoveryCache | undefined {
+    const path = this.options.discoveryCachePath;
+    if (!path) return undefined;
+    return new DiscoveryCache(path);
+  }
+
+  private get connectOptions(): { prior?: unknown } | undefined {
+    const prior = this.discoveryCache?.load(this.name);
+    if (!prior) return undefined;
+    return { prior: prior as never };
+  }
+
   async connect(transportOverride?: Transport): Promise<void> {
     if (this._state === 'connecting')
       throw new Error(`Session "${this.name}" is already connecting`);
@@ -120,9 +135,22 @@ export class McpSession {
         this.transport = transportOverride as Transport & {
           terminateSession?: () => Promise<void>;
         };
-        await client.connect(transportOverride);
+        await client.connect(transportOverride, this.connectOptions as never);
       } else {
         await this.openWithTransportFallback();
+      }
+      // Persist discovery verdict for hosts in auto mode
+      try {
+        const verdict = this.client?.getDiscoverResult?.() as unknown;
+        if (verdict !== undefined) this.discoveryCache?.save(this.name, verdict as never);
+      } catch {
+        // best-effort
+      }
+      // Apply logging level when requested
+      if (this.options.loggingLevel) {
+        await this.client?.setLoggingLevel(this.options.loggingLevel).catch((error: Error) => {
+          this.log.warn('setLoggingLevel failed', { level: this.options.loggingLevel, error });
+        });
       }
       this._state = 'connected';
       this.log.info('connected', { server: this.name, version: this.serverVersion });
@@ -154,6 +182,7 @@ export class McpSession {
       {
         ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
         ...(listChangedConfig ? { listChanged: listChangedConfig } : {}),
+        ...(this.options.versionNegotiation ? { versionNegotiation: this.options.versionNegotiation } : {}),
         ...(this.options.inputRequiredMaxRounds !== undefined
           ? { inputRequired: { maxRounds: this.options.inputRequiredMaxRounds } }
           : {}),
@@ -205,6 +234,40 @@ export class McpSession {
           ...(params.maxTokens !== undefined ? { maxTokens: params.maxTokens } : {}),
         });
       });
+    }
+
+    // Forward server log messages to the configured handler + structured logger
+    const loggingCb = this.options.onLoggingMessage;
+    if (loggingCb || this.options.loggingLevel) {
+      try {
+        (client as unknown as { setNotificationHandler: (m: string, h: (n: unknown) => void) => void }).setNotificationHandler(
+          'notifications/message',
+          (notification: unknown) => {
+            const params = (notification as { params?: { level?: string; logger?: string; data?: unknown } }).params ?? {};
+            const level = String(params.level ?? 'info');
+            const entry = { server: this.name, level, logger: params.logger, data: params.data };
+            this.log.debug('server log', entry as unknown as Record<string, unknown>);
+            loggingCb?.({ level: level as never, logger: params.logger, data: params.data, server: this.name });
+            this.emit({ type: 'loggingMessage', server: this.name, level, logger: params.logger, data: params.data });
+          },
+        );
+      } catch {
+        // server does not advertise logging — ignore
+      }
+    }
+
+    // Surface resource update notifications as session events
+    try {
+      (client as unknown as { setNotificationHandler: (m: string, h: (n: unknown) => void) => void }).setNotificationHandler(
+        'notifications/resources/updated',
+        (notification: unknown) => {
+          const params = (notification as { params?: { uri?: string } }).params ?? {};
+          const uri = String(params.uri ?? '');
+          this.emit({ type: 'resourceUpdated', server: this.name, uri, params });
+        },
+      );
+    } catch {
+      // ignore
     }
   }
 
@@ -324,7 +387,7 @@ export class McpSession {
     this.client = this.createClient();
     const t = await createHttpTransport({ ...config, type: 'http' }, ctx, provider);
     this.transport = t;
-    await this.client.connect(t);
+    await this.client.connect(t, this.connectOptions as never);
   }
 
   private oauthProvider: StatefulOAuthProviderBase | undefined;
@@ -343,7 +406,7 @@ export class McpSession {
       this.client = this.createClient();
       const t = createStdioTransport(config, ctx);
       this.transport = t;
-      await this.client.connect(t);
+      await this.client.connect(t, this.connectOptions as never);
       return;
     }
 
@@ -358,7 +421,7 @@ export class McpSession {
         this.client = this.createClient();
         const t = await createHttpTransport({ ...config, type: 'http' }, ctx);
         this.transport = t;
-        await this.client.connect(t);
+        await this.client.connect(t, this.connectOptions as never);
         return;
       } catch (error) {
         lastError = error as Error;
@@ -375,7 +438,7 @@ export class McpSession {
     const sseTransport = await createHttpTransport({ ...config, type: 'sse' }, ctx);
     this.transport = sseTransport;
     try {
-      await this.client.connect(sseTransport);
+      await this.client.connect(sseTransport, this.connectOptions as never);
     } catch (error) {
       throw lastError ?? error;
     }
@@ -400,6 +463,10 @@ export class McpSession {
 
   async ping(timeoutMs = 10_000): Promise<void> {
     await this.clientRef.ping({ timeout: timeoutMs });
+  }
+
+  async setLoggingLevel(level: import('@modelcontextprotocol/client').LoggingLevel): Promise<void> {
+    await this.clientRef.setLoggingLevel(level);
   }
 
   /**

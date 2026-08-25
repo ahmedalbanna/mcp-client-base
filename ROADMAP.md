@@ -3,8 +3,8 @@
 > Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
 > SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
 >
-> **✅ COMPLETE through v1.2** — v1.1 plus the v1.2 Auth Depth & Secrets phase (browser OAuth loopback, keychain, private-key sources, revocation, header hygiene; 93 tests).
-> Next: **v1.3 Capabilities**.
+> **✅ COMPLETE through v1.3** — v1.2 plus the v1.3 Protocol Capabilities phase (subscriptions, progress, tasks polling, logging, completion, version negotiation; 102 tests).
+> Next: **v1.4 Ecosystem**.
 
 ## Vision
 
@@ -19,7 +19,7 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 
 ---
 
-## Current State — v1.2.0 (2026-08-25) ✅
+## Current State — v1.3.0 (2026-08-25) ✅
 
 | Area             | Status                                                                                                          |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -28,22 +28,22 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 | Manager          | `McpClientManager` — concurrent start, per-server reconnect (exponential backoff + jitter), typed event stream, `health()`, graceful `stop()` |
 | Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation, per-server `timeoutMs` on all verbs |
 | Server→client    | Elicitation (form + URL modes) with pluggable UI (`ConsoleElicitationUi`), sampling bridge — via 2026-07-28 multi-round-trip flow |
-| Auth             | Bearer, client-credentials, private-key-JWT (`privateKeyFile`/`privateKeyEnv`/`jwk`), browser loopback (file/keychain stores), cross-app access; `FileOAuthProvider` + `KeychainOAuthProvider`; `revokeOnStop`; response-cache options |
-| Observability    | Structured JSON logger (stderr-safe), fetch middleware with request timing                                       |
+| Auth             | Bearer, client-credentials, private-key-JWT (file/env/JWK), browser loopback (file/keychain), cross-app access; `FileOAuthProvider` + `KeychainOAuthProvider`; `revokeOnStop`; response-cache |
+| Observability    | Structured JSON logger (stderr-safe) + server `notifications/message` routing; `setLoggingLevel`; fetch timing             |
 | Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
-| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`; working `--log-level`           |
+| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`, `complete`, `subscribe`; `--log-level` |
 | CI / release     | GitHub Actions CI (Node 20+22: lint, format, typecheck, coverage-gated tests, build) + tag-driven npm release workflow |
 | Docs             | `docs/` suite: architecture, configuration, api-reference, cli, security, testing                                 |
-| Tests            | vitest — unit + e2e over in-memory + real stdio; **93 passing**, header-redaction & revocation & keychain & loopback coverage; gate 75 |
+| Tests            | vitest — unit + e2e over in-memory + real stdio; **102 passing**, progress + subscriptions + tasks + logging + completion + version-negotiation coverage; gate 75 |
 
 ---
 
 ## Roadmap Overview
 
 ```
-v1.2 Auth Depth ✅ ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
-  OAuth loopback ✅      Subscriptions +       Middleware +        Aggregate
-  keychain/revocation    progress/tasks        observability       server mode
+v1.3 Capabilities ✅ ──► v1.4 Ecosystem ──► v2.0 Gateway
+  Subscriptions ✅       Middleware +       Middleware +        Aggregate
+  progress/tasks/logging   observability        observability       server mode
 ```
 
 ## Phase 1 — Hardening & DX — v1.1 ✅ SHIPPED (2026-08-25)
@@ -72,17 +72,17 @@ v1.2 Auth Depth ✅ ──► v1.3 Capabilities ──► v1.4 Ecosystem ──�
 - [x] Header redaction audit — logging middleware logs URL/status only; `tests/unit/logHygiene.test.ts` asserts no token or `Authorization` leakage and 0600 file perms
 - **Exit criteria met:** browser flow completes with `auth.kind: "oauth-browser"` + `browserAuth.openBrowser` (or printed URL); tokens never reach logs.
 
-## Phase 3 — Protocol Capabilities — v1.3 (3–5 weeks)
+## Phase 3 — Protocol Capabilities — v1.3 ✅ SHIPPED (2026-08-25)
 
-**Goal:** First-class support for the rest of the 2026-07-28 surface.
+**Goal:** First-class support for the rest of the 2026-07-28 surface. **All items delivered.**
 
-- [ ] Resource subscriptions: `subscribeResource` / `listen` surfaced as manager events (`resourceUpdated`)
-- [ ] Progress pass-through: `onprogress` / `resetTimeoutOnProgress` options on `manager.callTool`
-- [ ] Tasks API (spec 2026-07-28): task-augmented tool calls with polling helpers
-- [ ] `logging/setLevel` + `notifications/message` routing into the structured logger
-- [ ] Completion (`complete`) passthrough in registry + CLI for prompt/template arguments
-- [ ] Version negotiation controls (`versionNegotiation: { mode: 'auto' }`) and discovery-verdict caching for hosts
-- **Exit criteria:** Every verb the SDK client exposes is reachable through the registry or events, tested over in-memory pairs.
+- [x] Resource subscriptions: `Registry.subscribeResource` / `unsubscribeResource` + `Manager` `subscribeResource`/`unsubscribeResource` + `resourceUpdated` manager event
+- [x] Progress pass-through: `CallProgressOptions` (`onprogress`, `resetTimeoutOnProgress`, `maxTotalTimeout`) on `Registry.callTool`/`Manager.callTool` — backward-compatible numeric `timeoutMs` still accepted
+- [x] Tasks API: `Registry.listTasks`/`getTask`/`getTaskPayload`/`cancelTask`/`pollTask` + `Manager` facades; `pollTask` polls with interval/timeout and auto-fetches payload on `completed`
+- [x] `logging/setLevel` + `notifications/message` routing: `ClientBaseOptions.loggingLevel` + `onLoggingMessage`; `McpSession.setLoggingLevel` + `Manager.setLoggingLevel`; server logs forwarded to structured logger
+- [x] Completion passthrough: `Registry.complete` + `Manager.complete` + CLI `complete --ref --argument [server]`
+- [x] Version negotiation controls: `ClientBaseOptions.versionNegotiation` + `discoveryCachePath` via `DiscoveryCache` (JSON, `0600`, per-server key); `McpSession` persists `getDiscoverResult()` and reuses `prior` on next connect
+- **Exit criteria met:** every SDK client verb is reachable through the registry/manager or events, tested over in-memory pairs (102 tests).
 
 ## Phase 4 — Ecosystem & DX — v1.4 (5–8 weeks)
 
@@ -151,4 +151,4 @@ Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts
 
 ---
 
-_Last updated: 2026-08-25 (v1.2.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_
+_Last updated: 2026-08-25 (v1.3.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

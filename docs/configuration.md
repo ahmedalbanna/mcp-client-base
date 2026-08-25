@@ -83,6 +83,31 @@ Any string value supports `${VAR}` and `${VAR:-fallback}`:
 
 Unset variable without fallback → `ConfigError` at load time.
 
+## Client options (programmatic)
+
+When constructing `McpClientManager` / `McpSession` directly:
+
+| Option                 | Type                               | Notes |
+| ---------------------- | ---------------------------------- | ----- |
+| `versionNegotiation`   | `VersionNegotiationOptions`          | `mode: 'legacy' \| 'auto' \| { pin }`; `auto` probes `server/discover` |
+| `discoveryCachePath`   | `string`                             | JSON file caching discovery verdicts per-server (used with `auto`) |
+| `loggingLevel`         | `LoggingLevel`                       | `setLoggingLevel` on every connected server |
+| `onLoggingMessage`     | `(params) => void`                   | Receives `notifications/message` from servers |
+| `cache.ttlMs`          | `number`                             | Default TTL for list/read response cache |
+| `callTool` progress    | `CallProgressOptions`                | `onprogress`, `resetTimeoutOnProgress`, `maxTotalTimeout` on `manager.callTool` |
+
+Example:
+
+```ts
+new McpClientManager({
+  clientName: 'my-app', clientVersion: '1.0.0',
+  versionNegotiation: { mode: 'auto' },
+  discoveryCachePath: '.cache/discovery.json',
+  loggingLevel: 'info',
+  servers,
+});
+```
+
 ## Programmatic equivalents
 
 Everything above maps onto typed exports:

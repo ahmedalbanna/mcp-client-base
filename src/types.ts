@@ -5,7 +5,10 @@ import {
   PrivateKeyJwtProvider,
   type AssertionCallback,
   type AuthProvider,
+  type LoggingLevel,
   type OAuthClientProvider,
+  type ProgressCallback,
+  type VersionNegotiationOptions,
 } from '@modelcontextprotocol/client';
 
 export type TransportKind = 'stdio' | 'http' | 'sse' | 'auto';
@@ -128,6 +131,13 @@ export interface SamplingHandlerInput {
   maxTokens?: number;
 }
 
+export interface CallProgressOptions {
+  timeoutMs?: number;
+  onprogress?: ProgressCallback;
+  resetTimeoutOnProgress?: boolean;
+  maxTotalTimeout?: number;
+}
+
 export interface ClientBaseOptions {
   clientName: string;
   clientVersion: string;
@@ -158,6 +168,14 @@ export interface ClientBaseOptions {
     openBrowser?(url: URL): void | Promise<void>;
     timeoutMs?: number;
   };
+  /** Opt-in 2026-07-28 version negotiation (default `legacy`). */
+  versionNegotiation?: VersionNegotiationOptions;
+  /** JSON file for caching discovery verdicts across restarts (when `versionNegotiation` is `auto`). */
+  discoveryCachePath?: string;
+  /** Initial logging level to set on every connected server (requires server logging capability). */
+  loggingLevel?: LoggingLevel;
+  /** Optional handler for `notifications/message` log messages from servers. */
+  onLoggingMessage?(params: { level: LoggingLevel; logger?: string; data: unknown; server: string }): void;
 }
 
 export class AuthConfigError extends Error {

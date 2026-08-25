@@ -1,5 +1,7 @@
 import type {
   CallToolResult,
+  CompleteRequest,
+  CompleteResult,
   ListResourceTemplatesResult,
   Prompt,
   Resource,
@@ -7,6 +9,7 @@ import type {
 } from '@modelcontextprotocol/client';
 import type { McpSession } from './core/session.js';
 import type { Logger } from './observability/logger.js';
+import type { CallProgressOptions } from './types.js';
 
 export type ResourceTemplate = ListResourceTemplatesResult['resourceTemplates'][number];
 
@@ -239,11 +242,25 @@ export class Registry {
     return undefined;
   }
 
+  private buildRequestOptions(
+    session: McpSession,
+    opts?: CallProgressOptions,
+  ): Record<string, unknown> | undefined {
+    const configTimeout = 'timeoutMs' in session.config ? (session.config as { timeoutMs?: number }).timeoutMs : undefined;
+    const out: Record<string, unknown> = {};
+    const timeout = opts?.timeoutMs ?? configTimeout;
+    if (timeout !== undefined) out.timeout = timeout;
+    if (opts?.onprogress) out.onprogress = opts.onprogress;
+    if (opts?.resetTimeoutOnProgress !== undefined) out.resetTimeoutOnProgress = opts.resetTimeoutOnProgress;
+    if (opts?.maxTotalTimeout !== undefined) out.maxTotalTimeout = opts.maxTotalTimeout;
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
   private requestTimeout(
     session: McpSession,
     overrideMs?: number,
   ): { timeout: number } | undefined {
-    const configTimeout = 'timeoutMs' in session.config ? session.config.timeoutMs : undefined;
+    const configTimeout = 'timeoutMs' in session.config ? (session.config as { timeoutMs?: number }).timeoutMs : undefined;
     const timeout = overrideMs ?? configTimeout;
     return timeout !== undefined ? { timeout } : undefined;
   }
@@ -251,7 +268,7 @@ export class Registry {
   async callTool(
     reference: string,
     args?: Record<string, unknown>,
-    options?: { timeoutMs?: number },
+    options?: CallProgressOptions,
   ): Promise<{ result: CallToolResult; server: string; toolName: string }> {
     const resolved = await this.resolveTool(reference);
     if (!resolved) throw new Error(`Unknown tool "${reference}"`);
@@ -260,7 +277,7 @@ export class Registry {
         name: resolved.toolName,
         ...(args !== undefined ? { arguments: args } : {}),
       },
-      this.requestTimeout(resolved.session, options?.timeoutMs),
+      this.buildRequestOptions(resolved.session, options) as never,
     )) as CallToolResult;
     return { result, server: resolved.session.name, toolName: resolved.toolName };
   }
@@ -306,8 +323,104 @@ export class Registry {
         name: resolved.promptName,
         ...(args !== undefined ? { arguments: args } : {}),
       },
-      this.requestTimeout(resolved.session),
+      this.requestTimeout(resolved.session) as never,
     );
     return { messages: result.messages, server: resolved.session.name };
+  }
+
+  async subscribeResource(uri: string, serverHint?: string): Promise<{ server: string }> {
+    const session = serverHint ? this.sessions.get(serverHint) : await this.resolveUri(uri);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session for resource "${uri}"`);
+    await (session.clientRef as unknown as { subscribeResource: (p: unknown, o?: unknown) => Promise<unknown> }).subscribeResource(
+      { uri },
+      this.requestTimeout(session) as never,
+    );
+    return { server: session.name };
+  }
+
+  async unsubscribeResource(uri: string, serverHint?: string): Promise<{ server: string }> {
+    const session = serverHint ? this.sessions.get(serverHint) : await this.resolveUri(uri);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session for resource "${uri}"`);
+    await (session.clientRef as unknown as { unsubscribeResource: (p: unknown, o?: unknown) => Promise<unknown> }).unsubscribeResource(
+      { uri },
+      this.requestTimeout(session) as never,
+    );
+    return { server: session.name };
+  }
+
+  async complete(
+    params: CompleteRequest['params'],
+    serverHint?: string,
+  ): Promise<CompleteResult> {
+    let session: McpSession | undefined;
+    if (serverHint) session = this.sessions.get(serverHint);
+    else session = [...this.sessions.values()].find((s) => s.state === 'connected');
+    if (!session) throw new Error('No connected server for complete');
+    return (session.clientRef as unknown as { complete: (p: unknown) => Promise<CompleteResult> }).complete(params);
+  }
+
+  async listTasks(server: string, options?: CallProgressOptions): Promise<unknown> {
+    const session = this.sessions.get(server);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session "${server}"`);
+    return (session.clientRef as unknown as { request: (r: unknown, s?: unknown, o?: unknown) => Promise<unknown> }).request(
+      { method: 'tasks/list', params: {} },
+      undefined,
+      this.buildRequestOptions(session, options) as never,
+    );
+  }
+
+  async getTask(server: string, taskId: string, options?: CallProgressOptions): Promise<unknown> {
+    const session = this.sessions.get(server);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session "${server}"`);
+    return (session.clientRef as unknown as { request: (r: unknown, s?: unknown, o?: unknown) => Promise<unknown> }).request(
+      { method: 'tasks/get', params: { taskId } },
+      undefined,
+      this.buildRequestOptions(session, options) as never,
+    );
+  }
+
+  async getTaskPayload(server: string, taskId: string, options?: CallProgressOptions): Promise<unknown> {
+    const session = this.sessions.get(server);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session "${server}"`);
+    return (session.clientRef as unknown as { request: (r: unknown, s?: unknown, o?: unknown) => Promise<unknown> }).request(
+      { method: 'tasks/getPayload', params: { taskId } },
+      undefined,
+      this.buildRequestOptions(session, options) as never,
+    );
+  }
+
+  async cancelTask(server: string, taskId: string, options?: CallProgressOptions): Promise<unknown> {
+    const session = this.sessions.get(server);
+    if (!session || session.state !== 'connected') throw new Error(`No connected session "${server}"`);
+    return (session.clientRef as unknown as { request: (r: unknown, s?: unknown, o?: unknown) => Promise<unknown> }).request(
+      { method: 'tasks/cancel', params: { taskId } },
+      undefined,
+      this.buildRequestOptions(session, options) as never,
+    );
+  }
+
+  async pollTask(
+    server: string,
+    taskId: string,
+    options?: { intervalMs?: number; timeoutMs?: number; onprogress?: (task: unknown) => void },
+  ): Promise<unknown> {
+    const intervalMs = options?.intervalMs ?? 500;
+    const timeoutMs = options?.timeoutMs ?? 30_000;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const task = (await this.getTask(server, taskId)) as Record<string, unknown>;
+      const status = String(task['status'] ?? task['state'] ?? '');
+      if (status === 'completed') {
+        try {
+          return await this.getTaskPayload(server, taskId);
+        } catch {
+          return task;
+        }
+      }
+      if (status === 'failed' || status === 'cancelled' || status === 'canceled') return task;
+      options?.onprogress?.(task);
+      await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
+    }
+    throw new Error(`pollTask timed out after ${timeoutMs}ms for task ${taskId}`);
   }
 }

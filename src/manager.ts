@@ -3,7 +3,7 @@ import { McpSession, type SessionEvent, type SessionState } from './core/session
 import { Registry, type RegistrySnapshot } from './registry.js';
 import { ConsoleLogger, type Logger } from './observability/logger.js';
 import { ExponentialBackoff, TimerSet } from './utils/backoff.js';
-import type { ClientBaseOptions, ServerConfig } from './types.js';
+import type { CallProgressOptions, ClientBaseOptions, ServerConfig } from './types.js';
 
 export interface ManagerOptions extends ClientBaseOptions {
   servers: ServerConfig[];
@@ -20,7 +20,9 @@ export type ManagerEvent =
   | { type: 'sessionConnected'; server: string }
   | { type: 'sessionClosed'; server: string; expected: boolean }
   | { type: 'sessionFailed'; server: string; error: Error }
-  | { type: 'sessionReconnecting'; server: string; attempt: number; delayMs: number };
+  | { type: 'sessionReconnecting'; server: string; attempt: number; delayMs: number }
+  | { type: 'resourceUpdated'; server: string; uri: string; params: unknown }
+  | { type: 'loggingMessage'; server: string; level: string; logger?: string; data: unknown };
 
 export type ManagerEventHandler = (event: ManagerEvent) => void;
 
@@ -94,6 +96,10 @@ export class McpClientManager {
         listMaxPages: this.options.listMaxPages,
         browserAuth: this.options.browserAuth,
         cache: this.options.cache,
+        versionNegotiation: this.options.versionNegotiation,
+        discoveryCachePath: this.options.discoveryCachePath,
+        loggingLevel: this.options.loggingLevel,
+        onLoggingMessage: this.options.onLoggingMessage,
         onListChanged: (kind, server) => {
           this.registry.invalidate(server);
           void kind;
@@ -188,6 +194,18 @@ export class McpClientManager {
           }
         }
         break;
+      case 'resourceUpdated':
+        this.emit({ type: 'resourceUpdated', server: event.server, uri: event.uri, params: event.params });
+        break;
+      case 'loggingMessage':
+        this.emit({
+          type: 'loggingMessage',
+          server: event.server,
+          level: event.level,
+          logger: event.logger,
+          data: event.data,
+        });
+        break;
       case 'error':
         // transport-level noise is logged by sessions; surfaced via events only
         break;
@@ -215,12 +233,14 @@ export class McpClientManager {
     return this.registry.snapshot();
   }
 
-  callTool(reference: string, args?: Record<string, unknown>, timeoutMs?: number) {
-    return this.registry.callTool(
-      reference,
-      args,
-      timeoutMs !== undefined ? { timeoutMs } : undefined,
-    );
+  callTool(
+    reference: string,
+    args?: Record<string, unknown>,
+    options?: number | CallProgressOptions,
+  ) {
+    const opts: CallProgressOptions | undefined =
+      typeof options === 'number' ? { timeoutMs: options } : options;
+    return this.registry.callTool(reference, args, opts);
   }
 
   readResource(uri: string) {
@@ -229,6 +249,48 @@ export class McpClientManager {
 
   getPrompt(name: string, args?: Record<string, string>) {
     return this.registry.getPrompt(name, args);
+  }
+
+  subscribeResource(uri: string, serverHint?: string) {
+    return this.registry.subscribeResource(uri, serverHint);
+  }
+
+  unsubscribeResource(uri: string, serverHint?: string) {
+    return this.registry.unsubscribeResource(uri, serverHint);
+  }
+
+  complete(params: import('@modelcontextprotocol/client').CompleteRequest['params'], serverHint?: string) {
+    return this.registry.complete(params, serverHint);
+  }
+
+  async setLoggingLevel(level: import('@modelcontextprotocol/client').LoggingLevel, serverHint?: string): Promise<void> {
+    const targets = serverHint ? [this.sessions.get(serverHint)].filter(Boolean) as McpSession[] : [...this.sessions.values()];
+    if (serverHint && targets.length === 0) throw new Error(`Unknown server "${serverHint}"`);
+    await Promise.all(targets.filter((s) => s.state === 'connected').map((s) => s.setLoggingLevel(level)));
+  }
+
+  listTasks(server: string, options?: CallProgressOptions) {
+    return this.registry.listTasks(server, options);
+  }
+
+  getTask(server: string, taskId: string, options?: CallProgressOptions) {
+    return this.registry.getTask(server, taskId, options);
+  }
+
+  getTaskPayload(server: string, taskId: string, options?: CallProgressOptions) {
+    return this.registry.getTaskPayload(server, taskId, options);
+  }
+
+  cancelTask(server: string, taskId: string, options?: CallProgressOptions) {
+    return this.registry.cancelTask(server, taskId, options);
+  }
+
+  pollTask(
+    server: string,
+    taskId: string,
+    options?: { intervalMs?: number; timeoutMs?: number; onprogress?: (task: unknown) => void },
+  ) {
+    return this.registry.pollTask(server, taskId, options);
   }
 
   async stop(): Promise<void> {

@@ -69,3 +69,5 @@ export {
   type LoopbackListenerOptions,
 } from './auth/loopbackCallback.js';
 export { revokeTokens, type RevokeTokensOptions } from './auth/revoke.js';
+export { DiscoveryCache, type DiscoveryVerdict } from './utils/discoveryCache.js';
+export type { CallProgressOptions } from './types.js';
