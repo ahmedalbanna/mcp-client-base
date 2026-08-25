@@ -1,10 +1,19 @@
-import { Client, InMemoryResponseCacheStore, UnauthorizedError, type Transport } from '@modelcontextprotocol/client';
+import { join } from 'node:path';
+import { Client, InMemoryResponseCacheStore, UnauthorizedError, type OAuthClientMetadata, type Transport } from '@modelcontextprotocol/client';
+import { AuthConfigError } from '../types.js';
 import type {
+  AuthConfig,
   ClientBaseOptions,
   ElicitationHandlerInput,
+  HttpServerConfig,
   SamplingHandlerInput,
   ServerConfig,
 } from '../types.js';
+import type { OAuthClientProvider } from '@modelcontextprotocol/client';
+import { revokeTokens } from '../auth/revoke.js';
+import { startLoopbackCallbackListener, type LoopbackListener } from '../auth/loopbackCallback.js';
+import { FileOAuthProvider, StatefulOAuthProviderBase } from '../auth/providers.js';
+import { KeychainOAuthProvider } from '../auth/keychainProvider.js';
 import { ConsoleLogger, type Logger } from '../observability/logger.js';
 import {
   createHttpTransport,
@@ -199,6 +208,133 @@ export class McpSession {
     }
   }
 
+  /**
+   * End-user OAuth flow for `auth.kind: "oauth-browser"`:
+   * loopback listener → (SDK drives discovery/DCR/redirect during connect) →
+   * browser opens → callback captured → state validated → finishAuth on the
+   * failed transport → reconnect once on a fresh transport with stored tokens.
+   */
+  private async openWithBrowserFlow(ctx: TransportLoggerContext): Promise<void> {
+    const config = this.config as HttpServerConfig;
+    const authCfg = config.auth as Extract<AuthConfig, { kind: 'oauth-browser' }>;
+    if (config.type === 'sse') throw new Error('auth.kind "oauth-browser" requires an http/auto transport');
+
+    const redirectPort = authCfg.redirectPort ?? 8090;
+    const redirectPath = authCfg.redirectPath ?? '/callback';
+    const host = new URL(config.url).host;
+
+    const provider = this.buildBrowserAuthProvider(authCfg, host);
+    this.oauthProvider = provider;
+
+    // Start listening before the first connect attempt so the authorize URL is
+    // live the moment the SDK redirects. Skipped when stored tokens exist.
+    const alreadyAuthorized = ((await provider.tokens())?.access_token?.length ?? 0) > 0;
+    let listener: LoopbackListener | undefined;
+    if (!alreadyAuthorized) {
+      listener = await startLoopbackCallbackListener({
+        preferredPort: redirectPort,
+        path: redirectPath,
+        timeoutMs: this.options.browserAuth?.timeoutMs,
+      });
+      this.log.info('waiting for browser authorization', {
+        server: this.name,
+        callbackUrl: listener.url.href,
+      });
+    }
+
+    try {
+      await this.connectBrowserAttempt(provider, ctx);
+      return;
+    } catch (error) {
+      if (!(error instanceof UnauthorizedError)) throw error;
+      if (!listener) {
+        // Tokens existed but were rejected (expired/revoked) — start listener now for re-auth.
+        listener = await startLoopbackCallbackListener({
+          preferredPort: redirectPort,
+          path: redirectPath,
+          timeoutMs: this.options.browserAuth?.timeoutMs,
+        });
+        this.log.info('re-authorization required; waiting on loopback', {
+          server: this.name,
+          callbackUrl: listener.url.href,
+        });
+      }
+      this.log.info('authorization required; completing browser flow', { server: this.name });
+
+      const authorizeUrl = provider.lastRedirectUrl;
+      if (authorizeUrl) this.handleAuthorizeRedirect(authorizeUrl);
+
+      const params = await listener.waitForCallback();
+
+      const expectedState = provider.lastState;
+      if (expectedState && params.get('state') !== expectedState) {
+        throw new AuthConfigError('OAuth state mismatch — aborting (possible mix-up attack)');
+      }
+
+      const finisher = this.transport as unknown as { finishAuth?: (p: URLSearchParams) => Promise<void> };
+      if (typeof finisher.finishAuth !== 'function') {
+        throw new Error('Transport does not support finishAuth; cannot complete browser flow');
+      }
+      await finisher.finishAuth(params);
+      // Fresh transport + client — a started transport cannot be restarted.
+      await this.abandonClient();
+      await this.connectBrowserAttempt(provider, ctx);
+    } finally {
+      await listener?.close().catch(() => undefined);
+    }
+  }
+
+  private buildBrowserAuthProvider(
+    authCfg: Extract<AuthConfig, { kind: 'oauth-browser' }>,
+    host: string,
+  ): StatefulOAuthProviderBase {
+    const redirectPort = authCfg.redirectPort ?? 8090;
+    const redirectPath = authCfg.redirectPath ?? '/callback';
+    const redirectUrl = `http://127.0.0.1:${redirectPort}${redirectPath}`;
+    const clientMetadata: OAuthClientMetadata = {
+      client_name: authCfg.clientName ?? this.options.clientName,
+      redirect_uris: [redirectUrl],
+      application_type: 'native',
+      ...(authCfg.scope ? { scope: authCfg.scope } : {}),
+    };
+    const onRedirect = (url: URL): void => this.handleAuthorizeRedirect(url);
+
+    if ((authCfg.tokenStore ?? 'file') === 'keychain') {
+      return new KeychainOAuthProvider({
+        service: 'mcp-client-base',
+        account: authCfg.tokenStoreAccount ?? host,
+        clientMetadata,
+        redirectUrl,
+        onRedirect,
+      });
+    }
+    return new FileOAuthProvider({
+      filePath: authCfg.tokenStorePath ?? join('.tokens', `${host}.json`),
+      clientMetadata,
+      redirectUrl,
+      onRedirect,
+    });
+  }
+
+  private async connectBrowserAttempt(
+    provider: OAuthClientProvider,
+    ctx: TransportLoggerContext,
+  ): Promise<void> {
+    const config = this.config as HttpServerConfig;
+    this.client = this.createClient();
+    const t = await createHttpTransport({ ...config, type: 'http' }, ctx, provider);
+    this.transport = t;
+    await this.client.connect(t);
+  }
+
+  private oauthProvider: StatefulOAuthProviderBase | undefined;
+
+  private handleAuthorizeRedirect(url: URL): void {
+    const opener = this.options.browserAuth?.openBrowser;
+    if (opener) void opener(url);
+    else console.error(`\n[oauth] Open this URL to authorize:\n${url.toString()}\n`);
+  }
+
   private async openWithTransportFallback(): Promise<void> {
     const ctx: TransportLoggerContext = { logger: this.log, serverName: this.name };
     const config = this.config;
@@ -211,11 +347,16 @@ export class McpSession {
       return;
     }
 
+    if (config.auth?.kind === 'oauth-browser') {
+      await this.openWithBrowserFlow(ctx);
+      return;
+    }
+
     let lastError: Error | undefined;
     if (config.type === 'http' || config.type === 'auto') {
       try {
         this.client = this.createClient();
-        const t = createHttpTransport({ ...config, type: 'http' }, ctx);
+        const t = await createHttpTransport({ ...config, type: 'http' }, ctx);
         this.transport = t;
         await this.client.connect(t);
         return;
@@ -231,7 +372,7 @@ export class McpSession {
     }
 
     this.client = this.createClient();
-    const sseTransport = createHttpTransport({ ...config, type: 'sse' }, ctx);
+    const sseTransport = await createHttpTransport({ ...config, type: 'sse' }, ctx);
     this.transport = sseTransport;
     try {
       await this.client.connect(sseTransport);
@@ -259,6 +400,36 @@ export class McpSession {
 
   async ping(timeoutMs = 10_000): Promise<void> {
     await this.clientRef.ping({ timeout: timeoutMs });
+  }
+
+  /**
+   * Best-effort RFC 7009 revocation of stored OAuth tokens (browser flow only).
+   * Returns `true` when the server confirmed; never throws.
+   */
+  async revokeCredentials(): Promise<boolean> {
+    const provider = this.oauthProvider;
+    if (!provider) return false;
+    const tokens = await provider.tokens();
+    if (!tokens) return false;
+    const discovery = (await provider.discoveryState()) as unknown as {
+      authorizationServerMetadata?: { issuer?: string };
+    };
+    const issuer = discovery?.authorizationServerMetadata?.issuer;
+    if (!issuer) return false;
+    const clientInfo = await provider.clientInformation({ issuer }).catch(() => undefined);
+    const clientId =
+      clientInfo && 'client_id' in clientInfo ? String(clientInfo.client_id) : undefined;
+    if (!clientId) return false;
+    const revoked = await revokeTokens({
+      issuerUrl: issuer,
+      token: String(tokens.access_token),
+      clientId,
+    });
+    if (revoked) {
+      await provider.invalidateCredentials('tokens');
+      this.log.info('oauth tokens revoked', { server: this.name });
+    }
+    return revoked;
   }
 
   async close(): Promise<void> {

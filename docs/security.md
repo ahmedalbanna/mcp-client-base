@@ -16,8 +16,16 @@ servers.
   - written with mode `0600`, parent directories created as needed
   - **keyed by authorization-server issuer** (SEP-2352): a `client_id` registered with
     one AS is never replayed against another
-  - intended for local CLIs; prefer an OS keychain integration for long-lived services
+  - intended for local CLIs; for long-lived services use `KeychainOAuthProvider`
+- **`KeychainOAuthProvider`** stores the same blob in the OS keychain
+  (macOS `security` / Linux `secret-tool`), service `mcp-client-base`;
+  platform outside darwin/linux throws with guidance and accepts a custom runner.
 - Stored callback `state` is a fresh `crypto.randomUUID()` per authorization redirect.
+- Private keys for `private_key_jwt` should come from `privateKeyFile` / `privateKeyEnv`
+  / `jwk` object rather than inline `privateKey` — `resolveAuthConfig` rejects
+  conflicting sources and env-missing cases with `AuthConfigError`.
+- Set `ManagerOptions.revokeOnStop: true` to RFC 7009-revoke `oauth-browser` access
+  tokens on `stop()` (best-effort; missing `revocation_endpoint` is tolerated).
 
 ## Authorization-server mix-up defenses
 

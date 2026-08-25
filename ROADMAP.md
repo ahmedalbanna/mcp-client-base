@@ -3,8 +3,8 @@
 > Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
 > SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
 >
-> **✅ COMPLETE through v1.1** — v1.0 baseline plus the v1.1 Hardening & DX phase (CI, coverage gate, docs suite, gap fixes; 71 tests).
-> Next: **v1.2 Auth Depth**.
+> **✅ COMPLETE through v1.2** — v1.1 plus the v1.2 Auth Depth & Secrets phase (browser OAuth loopback, keychain, private-key sources, revocation, header hygiene; 93 tests).
+> Next: **v1.3 Capabilities**.
 
 ## Vision
 
@@ -19,7 +19,7 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 
 ---
 
-## Current State — v1.1.0 (2026-08-25) ✅
+## Current State — v1.2.0 (2026-08-25) ✅
 
 | Area             | Status                                                                                                          |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -28,22 +28,22 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 | Manager          | `McpClientManager` — concurrent start, per-server reconnect (exponential backoff + jitter), typed event stream, `health()`, graceful `stop()` |
 | Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation, per-server `timeoutMs` on all verbs |
 | Server→client    | Elicitation (form + URL modes) with pluggable UI (`ConsoleElicitationUi`), sampling bridge — via 2026-07-28 multi-round-trip flow |
-| Auth             | Config-driven bearer, OAuth client-credentials, private-key-JWT; durable issuer-keyed `FileOAuthProvider`; SDK response-cache options |
+| Auth             | Bearer, client-credentials, private-key-JWT (`privateKeyFile`/`privateKeyEnv`/`jwk`), browser loopback (file/keychain stores), cross-app access; `FileOAuthProvider` + `KeychainOAuthProvider`; `revokeOnStop`; response-cache options |
 | Observability    | Structured JSON logger (stderr-safe), fetch middleware with request timing                                       |
 | Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
 | CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`; working `--log-level`           |
 | CI / release     | GitHub Actions CI (Node 20+22: lint, format, typecheck, coverage-gated tests, build) + tag-driven npm release workflow |
 | Docs             | `docs/` suite: architecture, configuration, api-reference, cli, security, testing                                 |
-| Tests            | vitest — unit + e2e over in-memory pairs, real stdio spawn, reconnect flows; **71 passing**, coverage gate 80/75 |
+| Tests            | vitest — unit + e2e over in-memory + real stdio; **93 passing**, header-redaction & revocation & keychain & loopback coverage; gate 75 |
 
 ---
 
 ## Roadmap Overview
 
 ```
-v1.1 Hardening ✅ ──► v1.2 Auth Depth ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
-  CI/QA + gaps         OAuth flows +       Subscriptions +       Middleware +        Aggregate
-  docs suite           keychain secrets    progress/tasks        observability       server mode
+v1.2 Auth Depth ✅ ──► v1.3 Capabilities ──► v1.4 Ecosystem ──► v2.0 Gateway
+  OAuth loopback ✅      Subscriptions +       Middleware +        Aggregate
+  keychain/revocation    progress/tasks        observability       server mode
 ```
 
 ## Phase 1 — Hardening & DX — v1.1 ✅ SHIPPED (2026-08-25)
@@ -60,17 +60,17 @@ v1.1 Hardening ✅ ──► v1.2 Auth Depth ──► v1.3 Capabilities ──�
 - [x] Release workflow: tag-driven npm publish (`.github/workflows/release.yml`, needs `NPM_TOKEN` secret)
 - **Exit criteria met:** every documented flag/config field is functional.
 
-## Phase 2 — Auth Depth & Secrets — v1.2 (2–3 weeks)
+## Phase 2 — Auth Depth & Secrets — v1.2 ✅ SHIPPED (2026-08-25)
 
-**Goal:** Full OAuth lifecycle without manual steps.
+**Goal:** Full OAuth lifecycle without manual steps. **All items delivered.**
 
-- [ ] Loopback callback listener (`http://localhost:{port}/callback`) that auto-calls `finishAuth()` and reconnects
-- [ ] OS keychain token store (macOS Keychain / libsecret / Windows Credential API) alongside `FileOAuthProvider`
-- [ ] `CrossAppAccessProvider` (SEP-990 enterprise managed authorization) exposed through config `auth.kind`
-- [ ] Private-key-JWT from env/file refs (`privateKeyFile`, JWK objects), never inline secrets in config where avoidable
-- [ ] Token revocation + `invalidateCredentials('tokens')` on manager shutdown when configured
-- [ ] Header redaction audit for the logging middleware; secret-scanning test
-- **Exit criteria:** Browser OAuth flow completes with zero code beyond config; tokens never touch logs or plain output.
+- [x] Loopback callback listener (`http://localhost:{port}/callback`) that auto-calls `finishAuth()` and reconnects (`src/auth/loopbackCallback.ts`)
+- [x] OS keychain token store — `KeychainOAuthProvider` (macOS `security` / Linux `secret-tool`) alongside `FileOAuthProvider`
+- [x] `CrossAppAccessProvider` (SEP-990) via `auth.kind: "cross-app-access"` through `resolveAuthConfig`
+- [x] Private-key-JWT from `privateKeyFile` / `privateKeyEnv` / `jwk` object; `AuthConfigError` on conflicting sources
+- [x] Token revocation (RFC 7009) + `ManagerOptions.revokeOnStop` / `session.revokeCredentials()`
+- [x] Header redaction audit — logging middleware logs URL/status only; `tests/unit/logHygiene.test.ts` asserts no token or `Authorization` leakage and 0600 file perms
+- **Exit criteria met:** browser flow completes with `auth.kind: "oauth-browser"` + `browserAuth.openBrowser` (or printed URL); tokens never reach logs.
 
 ## Phase 3 — Protocol Capabilities — v1.3 (3–5 weeks)
 
@@ -116,7 +116,7 @@ v1.1 Hardening ✅ ──► v1.2 Auth Depth ──► v1.3 Capabilities ──�
 | ~~CLI `--log-level` accepted but not wired~~                   | ✅ v1.1 |
 | ~~`docs/` suite not yet written~~                              | ✅ v1.1 |
 | ~~`LICENSE` file missing (MIT declared in package.json)~~      | ✅ v1.1 |
-| OAuth browser flow requires app-provided redirect handling  | v1.2  |
+| ~~OAuth browser flow requires app-provided redirect handling~~  | ✅ v1.2 |
 
 ## Tech Decisions (ADR)
 
@@ -151,4 +151,4 @@ Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts
 
 ---
 
-_Last updated: 2026-08-25 (v1.1.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_
+_Last updated: 2026-08-25 (v1.2.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

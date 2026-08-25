@@ -70,12 +70,15 @@ export function createStdioTransport(
   return transport;
 }
 
-export function createHttpTransport(
+export async function createHttpTransport(
   config: HttpServerConfig,
   ctx: TransportLoggerContext,
-): Transport {
-  let authProvider: AuthProvider | OAuthClientProvider | undefined;
-  if (config.auth) authProvider = resolveAuthConfig(config.auth);
+  authOverride?: AuthProvider | OAuthClientProvider,
+): Promise<Transport> {
+  let authProvider: AuthProvider | OAuthClientProvider | undefined = authOverride;
+  if (!authProvider && config.auth && config.auth.kind !== 'oauth-browser') {
+    authProvider = await resolveAuthConfig(config.auth);
+  }
   const fetchFn = createHttpFetch(config, ctx);
   if (config.type === 'sse') {
     return new SSEClientTransport(new URL(config.url), {

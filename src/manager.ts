@@ -9,6 +9,11 @@ export interface ManagerOptions extends ClientBaseOptions {
   servers: ServerConfig[];
   /** Test seam: override transport creation per server config. */
   transportFactory?(config: ServerConfig): Transport | Promise<Transport>;
+  /**
+   * Best-effort RFC 7009 token revocation on `stop()` for browser-flow
+   * sessions that hold OAuth credentials. Default false.
+   */
+  revokeOnStop?: boolean;
 }
 
 export type ManagerEvent =
@@ -87,6 +92,8 @@ export class McpClientManager {
         samplingHandler: this.options.samplingHandler,
         inputRequiredMaxRounds: this.options.inputRequiredMaxRounds,
         listMaxPages: this.options.listMaxPages,
+        browserAuth: this.options.browserAuth,
+        cache: this.options.cache,
         onListChanged: (kind, server) => {
           this.registry.invalidate(server);
           void kind;
@@ -227,6 +234,14 @@ export class McpClientManager {
   async stop(): Promise<void> {
     this.stopping = true;
     this.reconnectTimers.clearAll();
+    if (this.options.revokeOnStop) {
+      await Promise.all(
+        [...this.sessions.values()].map(async (session) => {
+          const revoked = await session.revokeCredentials().catch(() => false);
+          if (revoked) this.log.info('credentials revoked on stop', { server: session.name });
+        }),
+      );
+    }
     await Promise.all([...this.sessions.values()].map((s) => s.close().catch(() => undefined)));
     for (const name of [...this.sessions.keys()]) this.registry.unregister(name);
     this.started = false;

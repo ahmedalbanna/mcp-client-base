@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import {
   ClientCredentialsProvider,
+  CrossAppAccessProvider,
   PrivateKeyJwtProvider,
+  type AssertionCallback,
   type AuthProvider,
   type OAuthClientProvider,
 } from '@modelcontextprotocol/client';
@@ -43,12 +46,59 @@ export type ClientCredentialsAuthConfig = {
 export type PrivateKeyJwtAuthConfig = {
   kind: 'oauth-private-key-jwt';
   clientId: string;
-  privateKey: string;
+  /**
+   * PEM string, or one of the alternative sources below.
+   * Prefer `privateKeyFile` / `privateKeyEnv` over inlining secrets in config.
+   */
+  privateKey?: string;
+  privateKeyFile?: string;
+  /** Environment variable holding the PEM. */
+  privateKeyEnv?: string;
+  /** Inline JWK object (private key). */
+  jwk?: Record<string, unknown>;
   algorithm?: string;
   scope?: string;
 };
 
-export type AuthConfig = StaticAuthConfig | ClientCredentialsAuthConfig | PrivateKeyJwtAuthConfig;
+/**
+ * End-user browser flow via authorization code + loopback redirect
+ * (`http://localhost:<redirectPort><redirectPath>`). The session completes
+ * `finishAuth` automatically and reconnects — zero code beyond config when the
+ * host supplies `browserAuth.openBrowser`.
+ */
+export type BrowserAuthConfig = {
+  kind: 'oauth-browser';
+  /** `file` (default) persists to `tokenStorePath`; `keychain` uses the OS keychain. */
+  tokenStore?: 'file' | 'keychain';
+  /** File path for the `file` store. Default `.tokens/<host>.json`. */
+  tokenStorePath?: string;
+  /** Keychain service/account suffix for the `keychain` store. Default host. */
+  tokenStoreAccount?: string;
+  clientName?: string;
+  redirectPort?: number;
+  redirectPath?: string;
+  scope?: string;
+};
+
+/**
+ * Enterprise managed authorization (SEP-990). The `assertion` callback is a
+ * function, so this kind is only constructible programmatically — JSON config
+ * cannot carry it.
+ */
+export type CrossAppAccessAuthConfig = {
+  kind: 'cross-app-access';
+  clientId: string;
+  clientSecret: string;
+  assertion: AssertionCallback;
+  expectedIssuer?: string;
+};
+
+export type AuthConfig =
+  | StaticAuthConfig
+  | ClientCredentialsAuthConfig
+  | PrivateKeyJwtAuthConfig
+  | BrowserAuthConfig
+  | CrossAppAccessAuthConfig;
 
 export interface HttpServerConfig extends ServerConfigBase {
   type: 'http' | 'sse' | 'auto';
@@ -100,24 +150,83 @@ export interface ClientBaseOptions {
     /** Max entries held by the default in-memory store (LRU eviction). */
     maxEntries?: number;
   };
+  /**
+   * Runtime knobs for `auth.kind: "oauth-browser"` flows. Without `openBrowser`
+   * the authorization URL is printed to stderr instead.
+   */
+  browserAuth?: {
+    openBrowser?(url: URL): void | Promise<void>;
+    timeoutMs?: number;
+  };
 }
 
-export function resolveAuthConfig(auth: AuthConfig): AuthProvider | OAuthClientProvider {
-  if (auth.kind === 'bearer') {
-    return { token: async () => auth.token };
+export class AuthConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AuthConfigError';
   }
-  if (auth.kind === 'oauth-client-credentials') {
-    return new ClientCredentialsProvider({
-      clientId: auth.clientId,
-      clientSecret: auth.clientSecret,
-      ...(auth.expectedIssuer ? { expectedIssuer: auth.expectedIssuer } : {}),
-    });
+}
+
+function resolvePrivateKeySource(auth: PrivateKeyJwtAuthConfig): string | Record<string, unknown> {
+  const sources = [auth.privateKey !== undefined, auth.privateKeyFile !== undefined, auth.privateKeyEnv !== undefined, auth.jwk !== undefined].filter(Boolean);
+  if (sources.length > 1) {
+    throw new AuthConfigError('oauth-private-key-jwt: set only one of privateKey, privateKeyFile, privateKeyEnv, jwk');
   }
-  return new PrivateKeyJwtProvider({
-    clientId: auth.clientId,
-    privateKey: auth.privateKey,
-    algorithm: (auth.algorithm ?? 'RS256') as never,
-  });
+  if (auth.jwk !== undefined) return auth.jwk as Record<string, unknown>;
+  if (auth.privateKeyFile !== undefined) {
+    try {
+      return readFileSync(auth.privateKeyFile, 'utf8');
+    } catch (error) {
+      throw new AuthConfigError(`oauth-private-key-jwt: cannot read privateKeyFile "${auth.privateKeyFile}": ${(error as Error).message}`);
+    }
+  }
+  if (auth.privateKeyEnv !== undefined) {
+    const value = process.env[auth.privateKeyEnv];
+    if (!value) throw new AuthConfigError(`oauth-private-key-jwt: environment variable "${auth.privateKeyEnv}" is not set`);
+    return value;
+  }
+  if (auth.privateKey !== undefined) return auth.privateKey;
+  throw new AuthConfigError('oauth-private-key-jwt: one of privateKey, privateKeyFile, privateKeyEnv, jwk is required');
+}
+
+/**
+ * Builds the SDK auth provider for a config entry.
+ * `serverUrl` is required for `oauth-browser` (derives token-store paths).
+ * Note: `oauth-browser` returns the provider only; the session drives the
+ * loopback listener + finishAuth + reconnect orchestration.
+ */
+export async function resolveAuthConfig(
+  auth: AuthConfig,
+  _ctx?: { serverUrl?: string },
+): Promise<AuthProvider | OAuthClientProvider> {
+  switch (auth.kind) {
+    case 'bearer':
+      return { token: async () => auth.token };
+    case 'oauth-client-credentials':
+      return new ClientCredentialsProvider({
+        clientId: auth.clientId,
+        clientSecret: auth.clientSecret,
+        ...(auth.expectedIssuer ? { expectedIssuer: auth.expectedIssuer } : {}),
+      });
+    case 'oauth-private-key-jwt':
+      return new PrivateKeyJwtProvider({
+        clientId: auth.clientId,
+        privateKey: resolvePrivateKeySource(auth),
+        algorithm: (auth.algorithm ?? 'RS256') as never,
+      });
+    case 'cross-app-access':
+      return new CrossAppAccessProvider({
+        assertion: auth.assertion,
+        clientId: auth.clientId,
+        clientSecret: auth.clientSecret,
+        ...(auth.expectedIssuer ? { expectedIssuer: auth.expectedIssuer as never } : {}),
+      });
+    case 'oauth-browser':
+      throw new AuthConfigError(
+        'oauth-browser providers are constructed by the session browser-flow orchestration',
+      );
+  }
+  throw new AuthConfigError(`Unknown auth kind "${(auth as { kind?: string }).kind ?? 'unknown'}"`);
 }
 
 export type { AuthProvider, OAuthClientProvider };

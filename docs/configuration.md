@@ -62,10 +62,16 @@ Child stderr is piped into the logger at `debug` level (keeps stdout clean for J
 | --------------------------- | ----------------------------------------------------------------- | ---- |
 | `bearer`                    | `token`                                                           | Static bearer token on every request |
 | `oauth-client-credentials`  | `clientId`, `clientSecret`, `expectedIssuer?`, `scope?`           | OAuth 2.1 client_credentials via SDK discovery |
-| `oauth-private-key-jwt`     | `clientId`, `privateKey`, `algorithm?` (default RS256), `scope?`  | client_credentials with private_key_jwt assertion |
+| `oauth-private-key-jwt`     | `clientId`, `privateKey?` / `privateKeyFile?` / `privateKeyEnv?` / `jwk?`, `algorithm?` (default RS256), `scope?`  | client_credentials with private_key_jwt; prefers file/env/JWK over inline secrets |
+| `oauth-browser`             | `clientName?`, `redirectPort?` (8090), `redirectPath?` (`/callback`), `tokenStore?` (`file`/`keychain`), `tokenStorePath?`, `scope?` | Authorization-code + loopback redirect; session auto-completes `finishAuth` |
+| `cross-app-access`          | `clientId`, `clientSecret`, `assertion` (programmatic only), `expectedIssuer?` | SEP-990 enterprise managed authorization |
 
-For end-user (browser) flows use `FileOAuthProvider` from code and pass it as an
-`authProvider` — see [Security](security.md).
+Browser flows store state via `FileOAuthProvider` (default `.tokens/<host>.json`, `0600`) or
+`KeychainOAuthProvider` (`tokenStore: "keychain"`). Provide `browserAuth.openBrowser` in code
+to auto-open the authorize URL; otherwise the URL is printed to stderr. See [Security](security.md).
+
+`ManagerOptions.revokeOnStop` revokes stored access tokens (RFC 7009) on `stop()` for
+browser-flow sessions.
 
 ## Environment interpolation
 

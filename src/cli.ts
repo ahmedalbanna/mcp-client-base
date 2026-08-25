@@ -62,7 +62,7 @@ async function main(): Promise<number> {
   });
   const options: ClientBaseOptions = {
     clientName: 'mcp-client-base',
-    clientVersion: '1.1.0',
+    clientVersion: '1.2.0',
     logger,
     elicitationHandler: (input) => ui.prompt(input),
   };

@@ -33,11 +33,15 @@ export {
   parseServersConfig,
 } from './config.js';
 export {
+  AuthConfigError,
   resolveAuthConfig,
   type AuthConfig,
+  type BrowserAuthConfig,
   type ClientBaseOptions,
+  type CrossAppAccessAuthConfig,
   type ElicitationHandlerInput,
   type HttpServerConfig,
+  type PrivateKeyJwtAuthConfig,
   type SamplingHandlerInput,
   type ServerConfig,
   type StdioServerConfig,
@@ -53,4 +57,15 @@ export {
   type SamplingModelFn,
   type SamplingResponse,
 } from './handlers/sampling.js';
-export { FileOAuthProvider, type FileOAuthProviderOptions } from './auth/oauthFileProvider.js';
+export { FileOAuthProvider, type PersistedOAuthState } from './auth/providers.js';
+export {
+  KeychainOAuthProvider,
+  type CredentialRunner,
+  type KeychainOAuthProviderOptions,
+} from './auth/keychainProvider.js';
+export {
+  startLoopbackCallbackListener,
+  type LoopbackListener,
+  type LoopbackListenerOptions,
+} from './auth/loopbackCallback.js';
+export { revokeTokens, type RevokeTokensOptions } from './auth/revoke.js';

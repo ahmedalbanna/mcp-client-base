@@ -1,6 +1,6 @@
 {
   "name": "mcp-client-base",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Strong base MCP Client - multi-server manager, resilient transports, OAuth 2.1, aggregated registry (2026-07-28 spec)",
   "type": "module",
   "main": "dist/index.js",

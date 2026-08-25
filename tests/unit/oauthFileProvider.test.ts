@@ -25,7 +25,7 @@ describe('FileOAuthProvider', () => {
     });
   }
 
-  it('persists and reads tokens across instances', () => {
+  it('persists and reads tokens across instances', async () => {
     const file = join(mkdtempSync(join(tmpdir(), 'mcp-oauth-')), 'tokens.json');
     dirs.push(file);
     const a = new FileOAuthProvider({
@@ -33,60 +33,60 @@ describe('FileOAuthProvider', () => {
       redirectUrl: 'http://localhost:8090/callback',
       clientMetadata: { client_name: 'x', redirect_uris: ['http://localhost:8090/callback'] },
     });
-    a.saveTokens({ access_token: 'at', token_type: 'Bearer' });
+    await a.saveTokens({ access_token: 'at', token_type: 'Bearer' });
     const b = new FileOAuthProvider({
       filePath: file,
       redirectUrl: 'http://localhost:8090/callback',
       clientMetadata: { client_name: 'x', redirect_uris: ['http://localhost:8090/callback'] },
     });
-    expect(b.tokens()).toMatchObject({ access_token: 'at' });
+    await expect(b.tokens()).resolves.toMatchObject({ access_token: 'at' });
   });
 
-  it('keys client information by issuer', () => {
+  it('keys client information by issuer', async () => {
     const p = provider();
-    expect(p.clientInformation({ issuer: 'https://a.example.com' })).toBeUndefined();
-    p.saveClientInformation(
+    await expect(p.clientInformation({ issuer: 'https://a.example.com' })).resolves.toBeUndefined();
+    await p.saveClientInformation(
       { client_id: 'client-a' },
       { issuer: 'https://a.example.com' },
     );
-    p.saveClientInformation(
+    await p.saveClientInformation(
       { client_id: 'client-b' },
       { issuer: 'https://b.example.com' },
     );
-    expect(p.clientInformation({ issuer: 'https://a.example.com'})).toMatchObject({ client_id: 'client-a' });
-    expect(p.clientInformation({ issuer: 'https://b.example.com'})).toMatchObject({ client_id: 'client-b' });
+    await expect(p.clientInformation({ issuer: 'https://a.example.com'})).resolves.toMatchObject({ client_id: 'client-a' });
+    await expect(p.clientInformation({ issuer: 'https://b.example.com'})).resolves.toMatchObject({ client_id: 'client-b' });
   });
 
-  it('round-trips the code verifier and discovery state', () => {
+  it('round-trips the code verifier and discovery state', async () => {
     const p = provider();
-    p.saveCodeVerifier('verifier-123');
-    expect(p.codeVerifier()).toBe('verifier-123');
+    await p.saveCodeVerifier('verifier-123');
+    await expect(p.codeVerifier()).resolves.toBe('verifier-123');
     const discovery = {
       authorizationServerMetadata: { issuer: 'https://as.example.com' },
     } as never;
-    p.saveDiscoveryState(discovery);
-    expect(p.discoveryState()).toEqual(discovery);
+    await p.saveDiscoveryState(discovery);
+    await expect(p.discoveryState()).resolves.toEqual(discovery);
   });
 
-  it('throws when reading a verifier that was never saved', () => {
-    expect(() => provider().codeVerifier()).toThrow(/No code verifier/);
+  it('throws when reading a verifier that was never saved', async () => {
+    await expect(provider().codeVerifier()).rejects.toThrow(/No code verifier/);
   });
 
-  it('invalidates credentials per scope', () => {
+  it('invalidates credentials per scope', async () => {
     const p = provider();
-    p.saveTokens({ access_token: 'at', token_type: 'Bearer' });
-    p.saveCodeVerifier('v');
-    p.saveDiscoveryState({ authorizationServerMetadata: {} } as never);
+    await p.saveTokens({ access_token: 'at', token_type: 'Bearer' });
+    await p.saveCodeVerifier('v');
+    await p.saveDiscoveryState({ authorizationServerMetadata: {} } as never);
 
-    p.invalidateCredentials('verifier');
-    expect(() => p.codeVerifier()).toThrow(/No code verifier/);
-    expect(p.tokens()).toBeDefined();
+    await p.invalidateCredentials('verifier');
+    await expect(p.codeVerifier()).rejects.toThrow(/No code verifier/);
+    await expect(p.tokens()).resolves.toBeDefined();
 
-    p.invalidateCredentials('tokens');
-    expect(p.tokens()).toBeUndefined();
+    await p.invalidateCredentials('tokens');
+    await expect(p.tokens()).resolves.toBeUndefined();
 
-    p.invalidateCredentials('all');
-    expect(p.discoveryState()).toBeUndefined();
+    await p.invalidateCredentials('all');
+    await expect(p.discoveryState()).resolves.toBeUndefined();
   });
 
   it('delegates redirects to the onRedirect hook', async () => {
@@ -100,7 +100,7 @@ describe('FileOAuthProvider', () => {
     expect(seen).toEqual(['https://as.example.com/authorize?x=1']);
   });
 
-  it('creates the store directory with owner-only permissions', () => {
+  it('creates the store directory with owner-only permissions', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mcp-oauth-'));
     dirs.push(dir);
     const file = join(dir, 'nested', 'state.json');
@@ -109,7 +109,7 @@ describe('FileOAuthProvider', () => {
       redirectUrl: 'http://localhost:1/cb',
       clientMetadata: { client_name: 'x', redirect_uris: ['http://localhost:1/cb'] },
     });
-    p.saveTokens({ access_token: 't', token_type: 'Bearer' });
+    await p.saveTokens({ access_token: 't', token_type: 'Bearer' });
     expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ tokens: { access_token: 't' } });
   });
 });
