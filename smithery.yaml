@@ -1,0 +1,35 @@
+# Smithery registry config for mcp-client-base v1.4
+# https://smithery.ai/docs
+name: mcp-client-base
+displayName: MCP Client Base
+description: Strong base MCP Client v1.4 — multi-server manager, resilient transports, OAuth, subscriptions, tasks, tracing
+author: Ahmed Al-Banna
+license: MIT
+homepage: https://github.com/ahmedalbanna/mcp-client-base
+repository: https://github.com/ahmedalbanna/mcp-client-base
+keywords: [mcp, model-context-protocol, ai, client, multi-server, oauth, tracing]
+
+# Registry (modelcontextprotocol.io)
+registry:
+  name: io.github.ahmedalbanna/mcp-client-base
+  title: MCP Client Base
+  description: Production-ready MCP client with N-server aggregation, browser OAuth + keychain, subscriptions, progress, tasks, OTel tracing, and a full CLI
+  version: 1.4.0
+
+# Runnable demo (spawns the bundled demo server via the client CLI)
+startCommand:
+  type: stdio
+  command: npx
+  args: ["tsx", "examples/demo-stdio-server.ts"]
+
+configSchema:
+  type: object
+  properties:
+    LOG_LEVEL:
+      type: string
+      enum: [debug, info, warn, error, silent]
+      default: info
+    MCP_CLIENT_CONFIG:
+      type: string
+      description: Path to mcp-servers.json
+      default: ./mcp-servers.json

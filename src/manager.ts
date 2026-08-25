@@ -2,8 +2,9 @@ import type { Transport } from '@modelcontextprotocol/client';
 import { McpSession, type SessionEvent, type SessionState } from './core/session.js';
 import { Registry, type RegistrySnapshot } from './registry.js';
 import { ConsoleLogger, type Logger } from './observability/logger.js';
+import { isTracingEnabled, resolveTracer } from './observability/tracing.js';
 import { ExponentialBackoff, TimerSet } from './utils/backoff.js';
-import type { CallProgressOptions, ClientBaseOptions, ServerConfig } from './types.js';
+import type { CallProgressOptions, ClientBaseOptions, ServerConfig, Tracer } from './types.js';
 
 export interface ManagerOptions extends ClientBaseOptions {
   servers: ServerConfig[];
@@ -39,6 +40,7 @@ export class McpClientManager {
   private readonly reconnectTimers = new TimerSet();
   private readonly backoffs = new Map<string, ExponentialBackoff>();
   private readonly handlers = new Set<ManagerEventHandler>();
+  private readonly tracer: Tracer;
   private started = false;
   private stopping = false;
 
@@ -46,6 +48,12 @@ export class McpClientManager {
     this.options = options;
     this.log = (options.logger as Logger | undefined) ?? new ConsoleLogger({ scope: 'manager' });
     this.registry = new Registry(this.log);
+    this.tracer = resolveTracer(options.tracing?.serviceName, options.tracing?.tracer);
+  }
+
+  private withSpan<T>(name: string, attrs: Record<string, unknown> | undefined, fn: () => Promise<T>): Promise<T> {
+    if (!isTracingEnabled(this.options.tracing)) return fn();
+    return this.tracer.withSpan(name, attrs, fn);
   }
 
   get sessionNames(): string[] {
@@ -100,6 +108,8 @@ export class McpClientManager {
         discoveryCachePath: this.options.discoveryCachePath,
         loggingLevel: this.options.loggingLevel,
         onLoggingMessage: this.options.onLoggingMessage,
+        fetchMiddlewares: this.options.fetchMiddlewares,
+        tracing: this.options.tracing,
         onListChanged: (kind, server) => {
           this.registry.invalidate(server);
           void kind;
@@ -237,18 +247,18 @@ export class McpClientManager {
     reference: string,
     args?: Record<string, unknown>,
     options?: number | CallProgressOptions,
-  ) {
+  ): Promise<Awaited<ReturnType<Registry['callTool']>>> {
     const opts: CallProgressOptions | undefined =
       typeof options === 'number' ? { timeoutMs: options } : options;
-    return this.registry.callTool(reference, args, opts);
+    return this.withSpan('mcp.callTool', { tool: reference }, () => this.registry.callTool(reference, args, opts));
   }
 
   readResource(uri: string) {
-    return this.registry.readResource(uri);
+    return this.withSpan('mcp.readResource', { uri }, () => this.registry.readResource(uri));
   }
 
   getPrompt(name: string, args?: Record<string, string>) {
-    return this.registry.getPrompt(name, args);
+    return this.withSpan('mcp.getPrompt', { prompt: name }, () => this.registry.getPrompt(name, args));
   }
 
   subscribeResource(uri: string, serverHint?: string) {

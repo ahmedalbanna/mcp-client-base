@@ -3,8 +3,8 @@
 > Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
 > SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
 >
-> **✅ COMPLETE through v1.3** — v1.2 plus the v1.3 Protocol Capabilities phase (subscriptions, progress, tasks polling, logging, completion, version negotiation; 102 tests).
-> Next: **v1.4 Ecosystem**.
+> **✅ COMPLETE through v1.4** — v1.3 plus the v1.4 Ecosystem & DX phase (middleware, tracing, examples, inspector, pretty-print, registry; 115 tests).
+> Next: **v2.0 Gateway**.
 
 ## Vision
 
@@ -19,7 +19,7 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 
 ---
 
-## Current State — v1.3.0 (2026-08-25) ✅
+## Current State — v1.4.0 (2026-08-25) ✅
 
 | Area             | Status                                                                                                          |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -29,21 +29,21 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 | Registry         | Aggregated tools/resources/prompts across servers, `server/tool` namespacing, bare-name resolution, `list_changed` invalidation, per-server `timeoutMs` on all verbs |
 | Server→client    | Elicitation (form + URL modes) with pluggable UI (`ConsoleElicitationUi`), sampling bridge — via 2026-07-28 multi-round-trip flow |
 | Auth             | Bearer, client-credentials, private-key-JWT (file/env/JWK), browser loopback (file/keychain), cross-app access; `FileOAuthProvider` + `KeychainOAuthProvider`; `revokeOnStop`; response-cache |
-| Observability    | Structured JSON logger (stderr-safe) + server `notifications/message` routing; `setLoggingLevel`; fetch timing             |
+| Observability    | Structured JSON logger + server logs; OTel tracing hook (span per call/fetch) — optional, no hard dep; fetch timing            |
 | Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
-| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`, `complete`, `subscribe`; `--log-level` |
+| CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`, `complete`, `subscribe`, `inspect`; `--format json|table|text`, `--log-level`, codified exit codes |
 | CI / release     | GitHub Actions CI (Node 20+22: lint, format, typecheck, coverage-gated tests, build) + tag-driven npm release workflow |
-| Docs             | `docs/` suite: architecture, configuration, api-reference, cli, security, testing                                 |
-| Tests            | vitest — unit + e2e over in-memory + real stdio; **102 passing**, progress + subscriptions + tasks + logging + completion + version-negotiation coverage; gate 75 |
+| Docs             | `docs/` suite + `smithery.yaml`; `examples/` remote/sse/machine-auth/tracing demos                              |
+| Tests            | vitest — unit + e2e over in-memory + real stdio; **115 passing**, middleware + tracing + format + discovery cache; gate 75 |
 
 ---
 
 ## Roadmap Overview
 
 ```
-v1.3 Capabilities ✅ ──► v1.4 Ecosystem ──► v2.0 Gateway
-  Subscriptions ✅       Middleware +       Middleware +        Aggregate
-  progress/tasks/logging   observability        observability       server mode
+v1.4 Ecosystem ✅ ──► v2.0 Gateway ──► v2.0 Gateway
+  Middleware ✅          Aggregate       Middleware +        Aggregate
+  tracing/examples       server mode        observability       server mode
 ```
 
 ## Phase 1 — Hardening & DX — v1.1 ✅ SHIPPED (2026-08-25)
@@ -84,17 +84,17 @@ v1.3 Capabilities ✅ ──► v1.4 Ecosystem ──► v2.0 Gateway
 - [x] Version negotiation controls: `ClientBaseOptions.versionNegotiation` + `discoveryCachePath` via `DiscoveryCache` (JSON, `0600`, per-server key); `McpSession` persists `getDiscoverResult()` and reuses `prior` on next connect
 - **Exit criteria met:** every SDK client verb is reachable through the registry/manager or events, tested over in-memory pairs (102 tests).
 
-## Phase 4 — Ecosystem & DX — v1.4 (5–8 weeks)
+## Phase 4 — Ecosystem & DX — v1.4 ✅ SHIPPED (2026-08-25)
 
-**Goal:** Make the base easy to extend and observe.
+**Goal:** Make the base easy to extend and observe. **All items delivered.**
 
-- [ ] Middleware plugins: user-supplied fetch middlewares (retry, tracing, custom auth) merged into the transport stack from config
-- [ ] OpenTelemetry hook points (span per session/call) — optional dependency, off by default
-- [ ] Example gallery: remote HTTP + OAuth demo server, SSE-only fallback demo, machine-auth job demo
-- [ ] `mcp-client-base inspect` — launch MCP Inspector against the aggregated registry
-- [ ] Pretty-print modes for CLI (`--format json|table|text`), exit codes codified
-- [ ] Registry listing submission (npm + modelcontextprotocol registry) parity with server-base's `smithery.yaml`
-- **Exit criteria:** One-command demos for each auth mode; OTel spans visible in a local collector.
+- [x] Middleware plugins: declarative `retry` on `HttpServerConfig` + programmatic `fetchMiddlewares` on `ClientBaseOptions` merged via `applyMiddlewares` in `src/core/transports.ts`
+- [x] OpenTelemetry hook points: `Tracer`/`NoopTracer` + `resolveTracer` (optional `@opentelemetry/api`) + `createTracingMiddleware`; `Manager` + `Session` span per connect/call/fetch when `tracing.enabled`
+- [x] Example gallery: `examples/remote-http-demo.ts`, `examples/sse-fallback-demo.ts`, `examples/machine-auth-demo.ts`, `examples/tracing-demo.ts` (one-command demos for each auth mode)
+- [x] `mcp-client-base inspect [server]` — launches MCP Inspector (`npx @modelcontextprotocol/inspector`) for stdio/http servers
+- [x] Pretty-print modes: `src/utils/format.ts` (`json|table|text`) + CLI `--format` + `EXIT_CODES` (0 success, 1 usage, 2 connection, 3 tool error)
+- [x] Registry listing: `smithery.yaml` + `package.json` `files` includes `smithery.yaml` (parity with server-base)
+- **Exit criteria met:** demos runnable via `npx tsx examples/...`; OTel spans visible via console tracer (and real OTel when installed).
 
 ## Phase 5 — Scale & Gateway — v2.0 (8–12 weeks)
 
@@ -151,4 +151,4 @@ Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts
 
 ---
 
-_Last updated: 2026-08-25 (v1.3.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_
+_Last updated: 2026-08-25 (v1.4.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

@@ -16,6 +16,7 @@ import { FileOAuthProvider, StatefulOAuthProviderBase } from '../auth/providers.
 import { KeychainOAuthProvider } from '../auth/keychainProvider.js';
 import { ConsoleLogger, type Logger } from '../observability/logger.js';
 import { DiscoveryCache } from '../utils/discoveryCache.js';
+import { createTracingMiddleware, isTracingEnabled, resolveTracer } from '../observability/tracing.js';
 import {
   createHttpTransport,
   createStdioTransport,
@@ -379,13 +380,22 @@ export class McpSession {
     });
   }
 
+  private extraMiddlewares(): ReturnType<typeof createTracingMiddleware>[] {
+    const extras: ReturnType<typeof createTracingMiddleware>[] = [...((this.options.fetchMiddlewares ?? []) as ReturnType<typeof createTracingMiddleware>[])];
+    if (isTracingEnabled(this.options.tracing)) {
+      const tracer = resolveTracer(this.options.tracing?.serviceName, this.options.tracing?.tracer);
+      extras.push(createTracingMiddleware(tracer, this.name));
+    }
+    return extras;
+  }
+
   private async connectBrowserAttempt(
     provider: OAuthClientProvider,
     ctx: TransportLoggerContext,
   ): Promise<void> {
     const config = this.config as HttpServerConfig;
     this.client = this.createClient();
-    const t = await createHttpTransport({ ...config, type: 'http' }, ctx, provider);
+    const t = await createHttpTransport({ ...config, type: 'http' }, ctx, provider, this.extraMiddlewares());
     this.transport = t;
     await this.client.connect(t, this.connectOptions as never);
   }
@@ -419,7 +429,7 @@ export class McpSession {
     if (config.type === 'http' || config.type === 'auto') {
       try {
         this.client = this.createClient();
-        const t = await createHttpTransport({ ...config, type: 'http' }, ctx);
+        const t = await createHttpTransport({ ...config, type: 'http' }, ctx, undefined, this.extraMiddlewares());
         this.transport = t;
         await this.client.connect(t, this.connectOptions as never);
         return;
@@ -435,7 +445,7 @@ export class McpSession {
     }
 
     this.client = this.createClient();
-    const sseTransport = await createHttpTransport({ ...config, type: 'sse' }, ctx);
+    const sseTransport = await createHttpTransport({ ...config, type: 'sse' }, ctx, undefined, this.extraMiddlewares());
     this.transport = sseTransport;
     try {
       await this.client.connect(sseTransport, this.connectOptions as never);

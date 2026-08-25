@@ -1,6 +1,6 @@
 # mcp-client-base
 
-**Strong base MCP Client v1.3** — multi-server manager, resilient transports, OAuth 2.1, aggregated registry.
+**Strong base MCP Client v1.4** — multi-server manager, resilient transports, OAuth 2.1, aggregated registry.
 Built on [`@modelcontextprotocol/client` v2](https://ts.sdk.modelcontextprotocol.io/v2/) implementing the [2026-07-28 MCP specification](https://modelcontextprotocol.io/specification/2026-07-28). Node.js 20+, TypeScript, ESM.
 
 The client counterpart to [`mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base).
@@ -138,7 +138,7 @@ npx mcp-client-base ping                  # health-check all servers
 ```sh
 npm install
 npm run dev            # CLI against examples/mcp-servers.json
-npm test               # vitest (102 tests)
+npm test               # vitest (115 tests)
 npm run test:coverage  # coverage gate: 75%
 npm run typecheck      # tsc --noEmit
 npm run lint           # eslint

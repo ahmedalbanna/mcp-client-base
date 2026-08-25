@@ -1,6 +1,6 @@
 {
   "name": "mcp-client-base",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Strong base MCP Client - multi-server manager, resilient transports, OAuth 2.1, aggregated registry (2026-07-28 spec)",
   "type": "module",
   "main": "dist/index.js",
@@ -35,7 +35,8 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "smithery.yaml"
   ],
   "author": "Ahmed Al-Banna <ahmedalbanna966@gmail.com>",
   "license": "MIT",

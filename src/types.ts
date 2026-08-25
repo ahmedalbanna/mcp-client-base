@@ -6,6 +6,7 @@ import {
   type AssertionCallback,
   type AuthProvider,
   type LoggingLevel,
+  type Middleware,
   type OAuthClientProvider,
   type ProgressCallback,
   type VersionNegotiationOptions,
@@ -108,6 +109,13 @@ export interface HttpServerConfig extends ServerConfigBase {
   url: string;
   headers?: Record<string, string>;
   auth?: AuthConfig;
+  /** Declarative retry policy — merged as a fetch middleware. */
+  retry?: {
+    maxRetries?: number;
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+    retryOn?: number[];
+  };
 }
 
 export type ServerConfig = StdioServerConfig | HttpServerConfig;
@@ -176,6 +184,24 @@ export interface ClientBaseOptions {
   loggingLevel?: LoggingLevel;
   /** Optional handler for `notifications/message` log messages from servers. */
   onLoggingMessage?(params: { level: LoggingLevel; logger?: string; data: unknown; server: string }): void;
+  /** User-supplied fetch middlewares merged into every HTTP transport (outermost last). */
+  fetchMiddlewares?: Middleware[];
+  /** OpenTelemetry-style tracing hook — off by default, no hard dependency. */
+  tracing?: {
+    enabled?: boolean;
+    serviceName?: string;
+    tracer?: Tracer;
+  };
+}
+
+export interface Tracer {
+  withSpan<T>(name: string, attributes: Record<string, unknown> | undefined, fn: () => Promise<T>): Promise<T>;
+}
+
+export class NoopTracer implements Tracer {
+  async withSpan<T>(_name: string, _attrs: Record<string, unknown> | undefined, fn: () => Promise<T>): Promise<T> {
+    return fn();
+  }
 }
 
 export class AuthConfigError extends Error {
