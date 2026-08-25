@@ -24,6 +24,11 @@ interface ServerConfigBase {
     initialDelayMs?: number;
     maxDelayMs?: number;
   };
+  /** Connection pool — multiple sessions per upstream for horizontal scale. */
+  pool?: {
+    size?: number;
+    strategy?: 'round-robin' | 'least-loaded';
+  };
 }
 
 export interface StdioServerConfig extends ServerConfigBase {

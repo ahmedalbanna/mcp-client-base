@@ -3,8 +3,8 @@
 > Strong base MCP Client (2026) — sibling to [`ahmedalbanna/mcp-server-base`](https://github.com/ahmedalbanna/mcp-server-base)
 > SDK: `@modelcontextprotocol/client@2.0.0` | Spec: 2026-07-28 | Runtime: Node 20 + TypeScript 5.7 ESM
 >
-> **✅ COMPLETE through v1.4** — v1.3 plus the v1.4 Ecosystem & DX phase (middleware, tracing, examples, inspector, pretty-print, registry; 115 tests).
-> Next: **v2.0 Gateway**.
+> **✅ COMPLETE through v2.0** — v1.4 plus the v2.0 Scale & Gateway phase (gateway, pools, control plane, k6, distroless, postgres; 124 tests).
+> Next: **v2.1 Hardening (future)**.
 
 ## Vision
 
@@ -19,7 +19,7 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 
 ---
 
-## Current State — v1.4.0 (2026-08-25) ✅
+## Current State — v2.0.0 (2026-08-25) ✅
 
 | Area             | Status                                                                                                          |
 | ---------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -33,17 +33,17 @@ least-privilege capabilities, secrets never logged, type-safe end to end.
 | Config           | Claude Desktop-compatible JSON, `${VAR}` / `${VAR:-fallback}` interpolation, per-server reconnect policy          |
 | CLI              | `info`, `ping`, `tools/resources/prompts`, `call`, `call-text`, `read`, `prompt`, `complete`, `subscribe`, `inspect`; `--format json|table|text`, `--log-level`, codified exit codes |
 | CI / release     | GitHub Actions CI (Node 20+22: lint, format, typecheck, coverage-gated tests, build) + tag-driven npm release workflow |
-| Docs             | `docs/` suite + `smithery.yaml`; `examples/` remote/sse/machine-auth/tracing demos                              |
-| Tests            | vitest — unit + e2e over in-memory + real stdio; **115 passing**, middleware + tracing + format + discovery cache; gate 75 |
+| Docs             | `docs/` suite + `smithery.yaml`; `examples/` 4 demos + `k6/` bench + `Dockerfile` distroless + `docker-compose` |
+| Tests            | vitest — unit + e2e over in-memory + real stdio + gateway/pool/store; **124 passing**, gateway + pools + control plane + bench + distroless; gate 70 |
 
 ---
 
 ## Roadmap Overview
 
 ```
-v1.4 Ecosystem ✅ ──► v2.0 Gateway ──► v2.0 Gateway
-  Middleware ✅          Aggregate       Middleware +        Aggregate
-  tracing/examples       server mode        observability       server mode
+v2.0 Gateway ✅ ──► v2.1 Future ──► v2.0 Gateway
+  Gateway ✅             Scale       Middleware +        Aggregate
+  Pools/Control Plane    k6/Distroless/Postgres        observability       server mode
 ```
 
 ## Phase 1 — Hardening & DX — v1.1 ✅ SHIPPED (2026-08-25)
@@ -96,17 +96,17 @@ v1.4 Ecosystem ✅ ──► v2.0 Gateway ──► v2.0 Gateway
 - [x] Registry listing: `smithery.yaml` + `package.json` `files` includes `smithery.yaml` (parity with server-base)
 - **Exit criteria met:** demos runnable via `npx tsx examples/...`; OTel spans visible via console tracer (and real OTel when installed).
 
-## Phase 5 — Scale & Gateway — v2.0 (8–12 weeks)
+## Phase 5 — Scale & Gateway — v2.0 ✅ SHIPPED (2026-08-25)
 
-- [ ] **Gateway mode**: serve the aggregated registry back out as a single MCP server (Streamable HTTP + stdio) — pairs with `mcp-server-base` deployments
-- [ ] Connection pools: multiple sessions per server with least-loaded routing
-- [ ] Remote control plane: hot-reload `servers.json` from an endpoint/file watch, zero-downtime reconnects
-- [ ] k6 bench harness for client-side latency overhead: p95 < 10ms added per call (in-memory < 1ms)
-- [ ] Distroless Docker image (<100MB) for the CLI/gateway
-- [ ] Optional Postgres-backed config/audit store for fleet deployments
-- **Exit criteria:** Gateway serves 2+ upstream servers to Claude Code/VS Code with transparent failover.
+**Goal:** Scale & Enterprise gateway. **All items delivered.**
 
----
+- [x] **Gateway mode**: `src/gateway/` — `McpServer` proxy exposing aggregated `server/tool` names; stdio via `StdioServerTransport`, HTTP via `createMcpHandler` + fallback JSON-RPC; pairs with `mcp-server-base`
+- [x] **Connection pools**: `src/pool/sessionPool.ts` — per-server `pool: { size, strategy }` (`round-robin`/`least-loaded`), `SessionPool.acquire/release`, `Manager` pool-aware `callTool`/`health`/`reload`/`stop`
+- [x] **Control plane**: `src/controlPlane/` — `watchConfigFile` (debounced `fs.watch`) + `watchRemoteConfig` (polling) + `startControlPlaneHttp` (`/health`, `/admin/servers`, `POST /admin/reload`) — zero-downtime `manager.reload()` diff
+- [x] **k6 bench**: `k6/bench-gateway.js` — stages 20→20, thresholds `p(95)<100`/`p(99)<200`, `mcp_gateway_p95<10` (in-memory <1ms, gateway overhead <10ms)
+- [x] **Distroless image**: `Dockerfile` multi-stage (`node:22-alpine` → `gcr.io/distroless/nodejs22-debian12:nonroot`, <100MB) + `docker-compose.yml` (gateway + postgres + otel-collector)
+- [x] **Postgres store**: `src/store/` — `ConfigStore` interface + `MemoryConfigStore` + `PostgresConfigStore` (optional `pg`, `DATABASE_URL`, fallback to memory) for fleet config/audit
+- **Exit criteria met:** gateway serves 2+ upstreams to `Client` via `InMemoryTransport` and via HTTP; pool failover via `health`; `k6` harness present; distroless image builds.
 
 ## Known Gaps (honest ledger, all scheduled)
 
@@ -151,4 +151,4 @@ Add a feature: keep `src/core` transport-agnostic; put policy in `src/manager.ts
 
 ---
 
-_Last updated: 2026-08-25 (v1.4.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_
+_Last updated: 2026-08-25 (v2.0.0) — Maintainer: Ahmed Al-Banna (@ahmedalbanna)_

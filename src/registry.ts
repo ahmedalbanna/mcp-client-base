@@ -61,8 +61,9 @@ export class Registry {
   }
 
   register(session: McpSession): void {
-    this.sessions.set(session.name, session);
-    this.caches.set(session.name, {});
+    const logical = this.logicalName(session);
+    this.sessions.set(logical, session);
+    this.caches.set(logical, {});
   }
 
   unregister(name: string): void {
@@ -155,16 +156,28 @@ export class Registry {
     }
   }
 
+  private logicalName(session: McpSession): string {
+    const fromConfig = (session.config as { name?: string }).name;
+    if (fromConfig) return fromConfig;
+    const idx = session.name.indexOf('__pool-');
+    return idx > 0 ? session.name.slice(0, idx) : session.name;
+  }
+
   async listTools(): Promise<QualifiedTool[]> {
     const out: QualifiedTool[] = [];
+    const seen = new Set<string>();
     for (const session of this.sessions.values()) {
       if (session.state !== 'connected') continue;
       const tools = await this.listToolsFor(session, false);
+      const logical = this.logicalName(session);
       for (const tool of tools) {
+        const qualifiedName = `${logical}${SEP}${tool.name}`;
+        if (seen.has(qualifiedName)) continue;
+        seen.add(qualifiedName);
         out.push({
-          server: session.name,
+          server: logical,
           name: tool.name,
-          qualifiedName: `${session.name}${SEP}${tool.name}`,
+          qualifiedName,
           tool,
         });
       }

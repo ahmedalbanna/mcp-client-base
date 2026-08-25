@@ -1,6 +1,6 @@
 {
   "name": "mcp-client-base",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "Strong base MCP Client - multi-server manager, resilient transports, OAuth 2.1, aggregated registry (2026-07-28 spec)",
   "type": "module",
   "main": "dist/index.js",
@@ -20,7 +20,11 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "gateway": "node dist/gateway/index.js",
+    "gateway:http": "node dist/gateway/http.js",
+    "bench": "k6 run k6/bench-gateway.js",
+    "bench:gateway": "BASE_URL=http://localhost:3001 k6 run k6/bench-gateway.js"
   },
   "keywords": [
     "mcp",
@@ -55,11 +59,13 @@
     "access": "public"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "^2.0.0"
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "zod": "^4.4.3",
+    "pg": "^8.12.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@modelcontextprotocol/server": "^2.0.0",
     "@types/node": "^22.10.5",
     "@typescript-eslint/eslint-plugin": "^8.19.0",
     "@typescript-eslint/parser": "^8.19.0",
@@ -70,7 +76,6 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.67.0",
-    "vitest": "^3.0.5",
-    "zod": "^4.4.3"
+    "vitest": "^3.0.5"
   }
 }
