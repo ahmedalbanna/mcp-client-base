@@ -88,7 +88,8 @@ export class Registry {
   }
 
   private async listToolsFor(session: McpSession, force: boolean): Promise<Tool[]> {
-    const cache = this.caches.get(session.name)!;
+    const logical = this.logicalName(session);
+    const cache = this.caches.get(logical)!;
     if (!force && cache.tools) return cache.tools;
     const caps = session.serverCapabilities;
     if (!caps?.tools) {
@@ -97,12 +98,13 @@ export class Registry {
     }
     const result = await session.clientRef.listTools();
     cache.tools = result.tools;
-    this.log.debug('tools listed', { server: session.name, count: result.tools.length });
+    this.log.debug('tools listed', { server: logical, count: result.tools.length });
     return result.tools;
   }
 
   async listResourcesFor(session: McpSession, force: boolean): Promise<Resource[]> {
-    const cache = this.caches.get(session.name)!;
+    const logical = this.logicalName(session);
+    const cache = this.caches.get(logical)!;
     if (!force && cache.resources) return cache.resources;
     const caps = session.serverCapabilities;
     if (!caps?.resources) {
@@ -114,14 +116,15 @@ export class Registry {
       cache.resources = result.resources;
       return result.resources;
     } catch (error) {
-      this.log.debug('resource listing unsupported or failed', { server: session.name, error });
+      this.log.debug('resource listing unsupported or failed', { server: logical, error });
       cache.resources = [];
       return [];
     }
   }
 
   async listResourceTemplatesFor(session: McpSession, force: boolean): Promise<ResourceTemplate[]> {
-    const cache = this.caches.get(session.name)!;
+    const logical = this.logicalName(session);
+    const cache = this.caches.get(logical)!;
     if (!force && cache.templates) return cache.templates;
     const caps = session.serverCapabilities;
     if (!caps?.resources) {
@@ -139,7 +142,8 @@ export class Registry {
   }
 
   async listPromptsFor(session: McpSession, force: boolean): Promise<Prompt[]> {
-    const cache = this.caches.get(session.name)!;
+    const logical = this.logicalName(session);
+    const cache = this.caches.get(logical)!;
     if (!force && cache.prompts) return cache.prompts;
     const caps = session.serverCapabilities;
     if (!caps?.prompts) {
@@ -190,11 +194,12 @@ export class Registry {
     for (const session of this.sessions.values()) {
       if (session.state !== 'connected') continue;
       const resources = await this.listResourcesFor(session, false);
+      const logical = this.logicalName(session);
       for (const resource of resources) {
         out.push({
-          server: session.name,
+          server: logical,
           uri: resource.uri,
-          qualifiedName: `${session.name}${SEP}${resource.uri}`,
+          qualifiedName: `${logical}${SEP}${resource.uri}`,
           resource,
         });
       }
@@ -207,11 +212,12 @@ export class Registry {
     for (const session of this.sessions.values()) {
       if (session.state !== 'connected') continue;
       const prompts = await this.listPromptsFor(session, false);
+      const logical = this.logicalName(session);
       for (const prompt of prompts) {
         out.push({
-          server: session.name,
+          server: logical,
           name: prompt.name,
-          qualifiedName: `${session.name}${SEP}${prompt.name}`,
+          qualifiedName: `${logical}${SEP}${prompt.name}`,
           prompt,
         });
       }
@@ -224,7 +230,7 @@ export class Registry {
     for (const session of this.sessions.values()) {
       if (session.state !== 'connected') continue;
       for (const template of await this.listResourceTemplatesFor(session, false)) {
-        templates.push({ server: session.name, template });
+        templates.push({ server: this.logicalName(session), template });
       }
     }
     return {
@@ -292,7 +298,7 @@ export class Registry {
       },
       this.buildRequestOptions(resolved.session, options) as never,
     )) as CallToolResult;
-    return { result, server: resolved.session.name, toolName: resolved.toolName };
+    return { result, server: this.logicalName(resolved.session), toolName: resolved.toolName };
   }
 
   async resolveUri(uri: string): Promise<McpSession | undefined> {
@@ -310,8 +316,8 @@ export class Registry {
   async readResource(uri: string): Promise<{ contents: unknown[]; server: string }> {
     const session = await this.resolveUri(uri);
     if (!session) throw new Error(`No connected server can serve resource "${uri}"`);
-    const result = await session.clientRef.readResource({ uri }, this.requestTimeout(session));
-    return { contents: result.contents, server: session.name };
+    const result = await session.clientRef.readResource({ uri }, this.requestTimeout(session) as never);
+    return { contents: result.contents, server: this.logicalName(session) };
   }
 
   async resolvePrompt(
@@ -338,7 +344,7 @@ export class Registry {
       },
       this.requestTimeout(resolved.session) as never,
     );
-    return { messages: result.messages, server: resolved.session.name };
+    return { messages: result.messages, server: this.logicalName(resolved.session) };
   }
 
   async subscribeResource(uri: string, serverHint?: string): Promise<{ server: string }> {
@@ -348,7 +354,7 @@ export class Registry {
       { uri },
       this.requestTimeout(session) as never,
     );
-    return { server: session.name };
+    return { server: this.logicalName(session) };
   }
 
   async unsubscribeResource(uri: string, serverHint?: string): Promise<{ server: string }> {
@@ -358,7 +364,7 @@ export class Registry {
       { uri },
       this.requestTimeout(session) as never,
     );
-    return { server: session.name };
+    return { server: this.logicalName(session) };
   }
 
   async complete(

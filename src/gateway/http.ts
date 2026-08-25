@@ -23,8 +23,12 @@ export async function startGatewayHttp(
   let fetchHandler: ((req: Request) => Promise<Response>) | undefined;
   try {
     const { createMcpHandler } = await import('@modelcontextprotocol/server');
-    // createMcpHandler expects a factory returning McpServer
-    fetchHandler = (createMcpHandler as unknown as (factory: () => McpServer) => (req: Request) => Promise<Response>)(() => gatewayServer);
+    const handlerObj = (createMcpHandler as unknown as (factory: () => McpServer) => { fetch: (req: Request) => Promise<Response> })(() => gatewayServer);
+    if (handlerObj && typeof (handlerObj as { fetch?: unknown }).fetch === 'function') {
+      fetchHandler = (handlerObj as { fetch: (req: Request) => Promise<Response> }).fetch.bind(handlerObj);
+    } else if (typeof handlerObj === 'function') {
+      fetchHandler = handlerObj as (req: Request) => Promise<Response>;
+    }
   } catch {
     // fallback handled below
   }
